@@ -37,6 +37,9 @@ def load_raw_dataset(config: Config, name: str | None = None) -> pd.DataFrame:
     the preprocessing agent's job, not this loader's.
     """
     name = name or config.data.active
+    dataset_cfg = config.data.catalog[name]
+    if dataset_cfg.file:
+        return pd.read_csv(config.path("data_raw") / dataset_cfg.file)
     if name != "adult":
         raise NotImplementedError(f"No raw loader registered for dataset {name!r}")
 
@@ -72,6 +75,11 @@ class SplitManifest:
     @classmethod
     def from_dict(cls, raw: dict) -> "SplitManifest":
         return cls(**raw)
+
+    def split_hash(self) -> str:
+        """Hash of the raw data + exact train/test membership, recorded with every run."""
+        payload = json.dumps([self.raw_sha256, self.train_index, self.test_index])
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
 def _split_path(dataset_name: str, processed_dir: str | Path) -> Path:
@@ -145,3 +153,13 @@ def load_split(dataset_name: str, processed_dir: str | Path) -> SplitManifest:
             "(e.g. via scripts/freeze_adult_split.py)."
         )
     return SplitManifest.from_dict(json.loads(path.read_text(encoding="utf-8")))
+
+
+def load_verified_split(df: pd.DataFrame, dataset_name: str, processed_dir: str | Path) -> SplitManifest:
+    """Load the frozen split and check `df` is the raw data it was frozen from. Never creates one."""
+    manifest = load_split(dataset_name, processed_dir)
+    if _hash_dataframe(df) != manifest.raw_sha256:
+        raise RuntimeError(
+            f"Raw data for {dataset_name!r} no longer matches the frozen split's hash."
+        )
+    return manifest

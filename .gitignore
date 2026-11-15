@@ -18,3 +18,7 @@ data/raw/*
 data/processed/*
 logs/*
 !**/.gitkeep
+# Local context files for Claude (not versioned)
+context/
+
+CLAUDE.local.md

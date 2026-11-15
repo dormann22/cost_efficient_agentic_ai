@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import copy
+import hashlib
+import json
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic import BaseModel, Field, field_validator
@@ -18,6 +22,8 @@ class PathsCfg(BaseModel):
     data_raw: str
     data_processed: str
     logs: str
+    prompts: str = "prompts"
+    plans: str = "plans"
 
 
 class DatasetCfg(BaseModel):
@@ -26,6 +32,8 @@ class DatasetCfg(BaseModel):
     positive_class: str | int | None = None
     test_size: float = Field(gt=0, lt=1)
     source_url: str = ""
+    # Generic CSV under paths.data_raw; datasets with a dedicated loader leave it unset.
+    file: str | None = None
 
     @field_validator("task")
     @classmethod
@@ -69,6 +77,8 @@ class EvaluationCfg(BaseModel):
 class PriceCfg(BaseModel):
     input_per_mtok: float
     output_per_mtok: float
+    # Defaults to input_per_mtok when the provider gives no cache discount.
+    cached_input_per_mtok: float | None = None
 
 
 class CostCfg(BaseModel):
@@ -80,6 +90,54 @@ class BudgetCfg(BaseModel):
     max_usd_per_run: float = Field(gt=0)
 
 
+NODE_ORDER = ("context", "planner", "executor", "evaluator")
+
+
+class PipelineCfg(BaseModel):
+    nodes: list[str] = list(NODE_ORDER)
+    fixed_plan: str | None = None
+    checkpointer: str = "sqlite"
+
+    @field_validator("nodes")
+    @classmethod
+    def _known_nodes(cls, v: list[str]) -> list[str]:
+        unknown = set(v) - set(NODE_ORDER)
+        if unknown:
+            raise ValueError(f"unknown pipeline node(s) {sorted(unknown)}; known: {NODE_ORDER}")
+        return v
+
+    @field_validator("checkpointer")
+    @classmethod
+    def _known_checkpointer(cls, v: str) -> str:
+        allowed = {"sqlite", "memory", "none"}
+        if v not in allowed:
+            raise ValueError(f"checkpointer must be one of {allowed}, got {v!r}")
+        return v
+
+
+class ContextCfg(BaseModel):
+    sections: list[str] = ["schema", "target", "samples"]
+    sample_rows: int = Field(default=5, ge=0)
+
+    @field_validator("sections")
+    @classmethod
+    def _known_sections(cls, v: list[str]) -> list[str]:
+        unknown = set(v) - {"schema", "target", "samples"}
+        if unknown:
+            raise ValueError(f"unknown context section(s) {sorted(unknown)}")
+        return v
+
+
+class PlannerCfg(BaseModel):
+    tier: str = "big"
+    system_prompt: str
+    user_prompt: str
+
+
+class OpsCfg(BaseModel):
+    enabled: list[str]
+
+
 class Config(BaseModel):
     project: ProjectCfg
     paths: PathsCfg
@@ -88,6 +146,10 @@ class Config(BaseModel):
     evaluation: EvaluationCfg
     cost: CostCfg
     budget: BudgetCfg
+    pipeline: PipelineCfg = PipelineCfg()
+    context: ContextCfg = ContextCfg()
+    planner: PlannerCfg | None = None
+    ops: OpsCfg | None = None
 
     def active_dataset(self) -> DatasetCfg:
         """The dataset config selected by data.active."""
@@ -104,13 +166,38 @@ class Config(BaseModel):
         rel = getattr(self.paths, key)
         return (REPO_ROOT / rel).resolve()
 
-def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> Config:
+    def config_hash(self) -> str:
+        """Stable hash of the effective config, recorded with every run."""
+        canonical = json.dumps(self.model_dump(mode="json"), sort_keys=True)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
+
+def apply_overrides(raw: dict, overrides: list[str]) -> dict:
+    """Apply `dotted.key=value` overrides (value parsed as YAML) to a raw config dict.
+
+    Used by run scripts so ablations (`pipeline.nodes=[context,executor,evaluator]`,
+    `context.sample_rows=0`) don't require editing config.yaml.
+    """
+    raw = copy.deepcopy(raw)
+    for item in overrides:
+        if "=" not in item:
+            raise ValueError(f"override {item!r} must look like key.path=value")
+        key, value = item.split("=", 1)
+        parts = key.strip().split(".")
+        node: dict[str, Any] = raw
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = yaml.safe_load(value)
+    return raw
+
+
+def load_config(path: str | Path = DEFAULT_CONFIG_PATH, overrides: list[str] | None = None) -> Config:
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"Config not found at {path}")
     with path.open("r", encoding="utf-8") as f:
         raw = yaml.safe_load(f)
-    return Config(**raw)
+    return Config(**apply_overrides(raw, overrides or []))
 
 
 if __name__ == "__main__":

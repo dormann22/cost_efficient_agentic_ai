@@ -1,0 +1,11 @@
+{
+  "steps": [
+    {"op": "strip_whitespace", "columns": ["workclass", "education", "marital-status", "occupation", "relationship", "race", "sex", "native-country"], "rationale": "raw values have leading spaces"},
+    {"op": "replace_missing_sentinel", "columns": ["workclass", "occupation", "native-country"], "params": {"values": ["?"]}, "rationale": "'?' marks missing"},
+    {"op": "impute", "columns": ["workclass", "occupation", "native-country"], "params": {"strategy": "constant", "fill_value": "Unknown"}, "rationale": "missingness may be informative"},
+    {"op": "drop", "columns": ["fnlwgt", "education"], "rationale": "sampling weight; education duplicates education-num"},
+    {"op": "encode", "columns": ["workclass", "marital-status", "occupation", "relationship", "race", "sex"], "params": {"method": "onehot", "max_categories": 20}, "rationale": "nominal, low cardinality"},
+    {"op": "encode", "columns": ["native-country"], "params": {"method": "onehot", "max_categories": 10}, "rationale": "long tail of countries"},
+    {"op": "log_transform", "columns": ["capital-gain", "capital-loss"], "rationale": "heavily skewed"}
+  ]
+}

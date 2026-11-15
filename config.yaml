@@ -6,6 +6,8 @@ paths:
   data_raw: data/raw
   data_processed: data/processed
   logs: logs
+  prompts: prompts
+  plans: plans
 
 # Datasets. Active selects which one the pipeline uses.
 data:
@@ -22,22 +24,66 @@ models:
   big:
     provider: openai
     name: gpt-4o
-    # temperature: 0.0
+    temperature: 0.0
     # base_url: null
   small:
     provider: openai
     name: gpt-4o-mini
+    temperature: 0.0
+
+# Which pieces of the agent run. Everything here can be overridden per run with
+# `--set key=value` (see scripts/run_linear.py); the effective config is logged.
+pipeline:
+  # Enabled nodes
+  # Without "planner", the executor runs `fixed_plan` instead (logged as a fallback).
+  nodes: [context, planner, executor, evaluator]
+  fixed_plan: adult_manual_v1.json
+  checkpointer: sqlite
+
+# What the context node puts in front of the planner
+context:
+  sections: [schema, target, samples]   # any subset
+  sample_rows: 5                        # rows sampled from TRAIN only
+
+planner:
+  tier: big
+  system_prompt: planner_system_v1.md   # under paths.prompts
+  user_prompt: planner_user_v1.md
+
+# Ops the executor accepts and the planner is told about.
+ops:
+  enabled:
+    - drop
+    - strip_whitespace
+    - replace_missing_sentinel
+    - cast
+    - parse_datetime
+    - impute
+    - encode
+    - scale
+    - clip_outliers
+    - log_transform
+    - bin
 
 evaluation:
-  # Fixed baseline for now (RandomForestClassifier, see agentprep.evaluation).
+  # Fixed baseline for now (RandomForestClassifier)
   # Future plan: the agent chooses among several models (and task types,
   # classification vs. regression) based on the preprocessed data.
   downstream_model: random_forest
   metric: f1
-  # f1_average: binary
+  f1_average: binary
 
+# USD per 1M tokens, keyed by models.<tier>.name.
 cost:
-  pricing: {}
+  pricing:
+    gpt-4o:
+      input_per_mtok: 2.50
+      cached_input_per_mtok: 1.25
+      output_per_mtok: 10.00
+    gpt-4o-mini:
+      input_per_mtok: 0.15
+      cached_input_per_mtok: 0.075
+      output_per_mtok: 0.60
 
 budget:
   max_retries: 3

@@ -1,0 +1,61 @@
+# Measurement log
+
+Every time the agent, profiler, executor, etc. gains a feature or step that changes
+what can be measured, it gets an entry here: what to measure, how to run it, and the
+commit it was measured at. This is the list of "things the thesis needs numbers for" —
+CLAUDE.local.md holds the rules, this file holds the measurement points.
+
+Statuses: `pending` (not reached yet) → `ready` (code exists, not measured) →
+`measured` (results filled in) → `superseded` (code changed, re-measure under a new entry).
+
+An entry is only `measured` with a commit hash and a clean working tree at run time —
+otherwise the numbers can't be reproduced.
+
+## Entry template
+
+```markdown
+### M<n> — <short name>
+- **Status:** pending | ready | measured | superseded
+- **Added:** <date> — **Roadmap:** item <n>
+- **What changed:** <the feature/step that makes this measurable>
+- **Measure:** <metrics: tokens in/cached/out, $, latency, F1/precision/recall, failure rate, …>
+- **Compare against:** <earlier entries / baselines, e.g. M1, floor, base LLM>
+- **Configurations:** <which nodes / sub-steps on or off for each variant>
+- **How to run:**
+  `<exact command, incl. config overrides>`
+- **Repeats:** <n>
+- **Commit:** <hash, filled in when measured>
+- **Results:** <link to logs/… or a small table; mean ± std>
+- **Notes:** <surprises, anything that invalidates comparison>
+```
+
+## Entries
+
+### M1 — Linear graph: context → planner → executor → evaluator
+- **Status:** ready (code exists, not measured — needs a commit first)
+- **Added:** 2026-10-26 — **Roadmap:** items 6–12 (measure in Phase 1b, item 15)
+- **What changed:** first end-to-end LangGraph pipeline, one gpt-4o planner call
+  (JSON mode), op library executor fit on train, fixed RF evaluator.
+- **Measure:** tokens (in / cached / out), $ per run, latency per node, plan parse
+  success rate (`failed_node == "planner"`), executor/evaluator failure rate, plan size
+  (`plan_n_steps`), F1 / precision / recall.
+- **Compare against:** base LLM (`baseline/`, after update), floor, handmade reference
+  (`M1-no-planner` runs the handwritten plan, so it doubles as the reference for now).
+- **Configurations:**
+  - `M1-full`: context (schema + target + 5 sample rows) + planner + executor + evaluator
+  - `M1-no-planner`: executor runs `plans/adult_manual_v1.json` (isolates planner cost/quality; deterministic, 1 repeat is enough)
+  - `M1-schema-only`: context without sample rows (`context.sections=[schema,target]`)
+  - `M1-no-context`: planner without any dataset description
+- **How to run** (from repo root, venv active; PowerShell quoting):
+  ```powershell
+  python scripts/run_linear.py --repeats 5 --label M1-full
+  python scripts/run_linear.py --repeats 1 --label M1-no-planner --set "pipeline.nodes=[context,executor,evaluator]"
+  python scripts/run_linear.py --repeats 5 --label M1-schema-only --set "context.sections=[schema,target]"
+  python scripts/run_linear.py --repeats 5 --label M1-no-context --set "pipeline.nodes=[planner,executor,evaluator]"
+  ```
+  Results land in `logs/runs.jsonl` (filter by `label`); per-run detail in `logs/runs/<run_id>/`.
+- **Repeats:** 5 (1 for the deterministic no-planner variant). Expected spend: ≈ $0.01 per planner run → < $0.20 total.
+- **Commit:** —
+- **Results:** —
+- **Notes:** smoke runs on a dirty tree (2026-10-26, not valid measurements): full
+  F1 0.7043, 1,738 in / 405 out tokens, $0.0084; no-planner F1 0.7045.
