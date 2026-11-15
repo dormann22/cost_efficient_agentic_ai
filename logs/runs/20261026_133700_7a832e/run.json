@@ -1,0 +1,173 @@
+{
+  "run_id": "20261026_133700_7a832e",
+  "label": "smoke-full",
+  "started_at": "2026-10-26T12:37:00.024+00:00",
+  "finished_at": "2026-10-26T12:37:09.526+00:00",
+  "git_commit": "94df306b0eb733b33e966bbc545c83286f1ebd05",
+  "git_dirty": true,
+  "config_hash": "5327008563813808",
+  "seed": 42,
+  "dataset": "adult",
+  "split_hash": "84a928d876947f7b",
+  "nodes": [
+    "context",
+    "planner",
+    "executor",
+    "evaluator"
+  ],
+  "context_sections": [
+    "schema",
+    "target",
+    "samples"
+  ],
+  "context_sample_rows": 5,
+  "ops_enabled": [
+    "drop",
+    "strip_whitespace",
+    "replace_missing_sentinel",
+    "cast",
+    "parse_datetime",
+    "impute",
+    "encode",
+    "scale",
+    "clip_outliers",
+    "log_transform",
+    "bin"
+  ],
+  "models": {
+    "big": {
+      "name": "gpt-4o",
+      "temperature": 0.0
+    },
+    "small": {
+      "name": "gpt-4o-mini",
+      "temperature": 0.0
+    }
+  },
+  "plan_source": "planner",
+  "plan_n_steps": 5,
+  "status": "ok",
+  "error": null,
+  "failed_node": null,
+  "scores": {
+    "f1": 0.7042747021723896,
+    "precision": 0.78149300155521,
+    "recall": 0.6409438775510204
+  },
+  "totals": {
+    "llm_calls": 1,
+    "input_tokens": 1738,
+    "cached_input_tokens": 0,
+    "output_tokens": 405,
+    "cost_usd": 0.008395,
+    "llm_latency_s": 4.911002299981192
+  },
+  "node_latency_s": {
+    "context": 0.014814199996180832,
+    "planner": 6.814588599954732,
+    "executor": 0.42306329996790737,
+    "evaluator": 2.062011700007133
+  },
+  "fallbacks": [],
+  "config": {
+    "project": {
+      "name": "agentprep",
+      "seed": 42
+    },
+    "paths": {
+      "data_raw": "data/raw",
+      "data_processed": "data/processed",
+      "logs": "logs",
+      "prompts": "prompts",
+      "plans": "plans"
+    },
+    "data": {
+      "active": "adult",
+      "catalog": {
+        "adult": {
+          "target_column": "income",
+          "task": "classification",
+          "positive_class": ">50K",
+          "test_size": 0.2,
+          "source_url": "",
+          "file": null
+        }
+      }
+    },
+    "models": {
+      "big": {
+        "provider": "openai",
+        "name": "gpt-4o",
+        "temperature": 0.0,
+        "base_url": null
+      },
+      "small": {
+        "provider": "openai",
+        "name": "gpt-4o-mini",
+        "temperature": 0.0,
+        "base_url": null
+      }
+    },
+    "evaluation": {
+      "downstream_model": "random_forest",
+      "metric": "f1",
+      "f1_average": "binary"
+    },
+    "cost": {
+      "pricing": {
+        "gpt-4o": {
+          "input_per_mtok": 2.5,
+          "output_per_mtok": 10.0,
+          "cached_input_per_mtok": 1.25
+        },
+        "gpt-4o-mini": {
+          "input_per_mtok": 0.15,
+          "output_per_mtok": 0.6,
+          "cached_input_per_mtok": 0.075
+        }
+      }
+    },
+    "budget": {
+      "max_retries": 3,
+      "max_usd_per_run": 5.0
+    },
+    "pipeline": {
+      "nodes": [
+        "context",
+        "planner",
+        "executor",
+        "evaluator"
+      ],
+      "fixed_plan": "adult_manual_v1.json",
+      "checkpointer": "sqlite"
+    },
+    "context": {
+      "sections": [
+        "schema",
+        "target",
+        "samples"
+      ],
+      "sample_rows": 5
+    },
+    "planner": {
+      "tier": "big",
+      "system_prompt": "planner_system_v1.md",
+      "user_prompt": "planner_user_v1.md"
+    },
+    "ops": {
+      "enabled": [
+        "drop",
+        "strip_whitespace",
+        "replace_missing_sentinel",
+        "cast",
+        "parse_datetime",
+        "impute",
+        "encode",
+        "scale",
+        "clip_outliers",
+        "log_transform",
+        "bin"
+      ]
+    }
+  }
+}

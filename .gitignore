@@ -13,11 +13,17 @@ __pycache__/
 venv/
 env/
 
-# Data & logs: keep the folders (via .gitkeep) but not their contents.
+# Data: keep the folders (via .gitkeep) but not their contents.
 data/raw/*
 data/processed/*
-logs/*
 !**/.gitkeep
+
+# Logs: run records (runs.jsonl, run.json, calls.jsonl, events.jsonl) are versioned.
+# Excluded: processed data (large, and dataset rows must not reach git — private dataset),
+# the LangGraph checkpoint DB (binary, rewritten every run), and the token demo's fake ledger.
+logs/**/*.parquet
+logs/*.sqlite
+logs/token_usage.csv
 # Local context files for Claude (not versioned)
 context/
 
