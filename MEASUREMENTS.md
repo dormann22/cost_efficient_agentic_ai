@@ -32,10 +32,11 @@ otherwise the numbers can't be reproduced.
 ## Entries
 
 ### M1 — Linear graph: context → planner → executor → evaluator
-- **Status:** ready — code at `3b80ba8` (branch `evaluators-and-baselines`: floor plan, logreg evaluator, tree/logreg references, text context format). Measure on a clean tree; fill in the commit the runs report.
+- **Status:** ready — code at `f5246b1` (branch `evaluators-and-baselines`: floor plan, logreg evaluator, tree/logreg references, text context format, gpt-6.2-sol planner, dirty-check fix). Measure on a clean tree; fill in the commit the runs report.
 - **Added:** 2026-10-26 — **Roadmap:** items 6–12 (measure in Phase 1b, item 15)
-- **What changed:** first end-to-end LangGraph pipeline, one gpt-4o planner call
-  (JSON mode), op library executor fit on train, fixed RF evaluator.
+- **What changed:** first end-to-end LangGraph pipeline, one planner call (JSON mode;
+  **gpt-6.2-sol, reasoning_effort=low since 2026-11-28**, was gpt-4o), op library
+  executor fit on train, fixed RF + logreg evaluators.
 - **Measure:** F1 for both evaluators (+ logreg `converged`), tokens (in / cached / out), $ per run, latency per node, plan parse
   success rate (`failed_node == "planner"`), executor/evaluator failure rate, plan size
   (`plan_n_steps`), F1 / precision / recall.
@@ -63,7 +64,17 @@ otherwise the numbers can't be reproduced.
 - **Repeats:** 5 (1 for the deterministic fixed-plan variants: floor, ref-tree, ref-logreg). Expected spend: ≈ $0.01 per planner run → < $0.20 total.
 - **Commit:** —
 - **Results:** —
-- **Notes:** ⚠ **Context format changed 2026-11-28:** M1 now runs with the default
+- **Notes:** ⚠ **Model changed 2026-11-28:** gpt-4o → gpt-6.2-sol (reasoning model,
+  temperature can't be set → real LLM-side variance). Smoke 2026-11-28 (`f5246b1`
+  minus the dirty-check fix): rf 0.7032 / logreg 0.6586 (converged), 1,107 in (1,104
+  cache-written) / 478 out / 0 reasoning tokens, $0.0075, 6.9 s, 8 steps.
+  ⚠ **Prompt cache confounds repeats:** the first call writes the prompt to cache
+  (1.25× input price); identical repeats within ~30 min read it at $0.10/M. With a
+  fixed sampling seed the M1 prompt is identical across repeats, so runs 2–5 will be
+  cheaper than run 1. Report observed cost *and* a cache-free cost re-priced from the
+  logged token counts (`input_tokens`, `cached_input_tokens`,
+  `cache_write_input_tokens` are all in `calls.jsonl`).
+  ⚠ **Context format changed 2026-11-28:** M1 now runs with the default
   `context.format: text` (one line per column + CSV sample rows); the 2026-10-26 smoke
   runs used indented JSON (`json_pretty`), so their token counts are not comparable
   to M1. `run.json` records `context_format` from now on.
@@ -122,3 +133,11 @@ it's picked up.
   1,024-token threshold. Matters for repeats and especially the Phase 3 retry loop,
   where the same prefix is sent again. Measure: `cached_input_tokens` and $ per call,
   prompt order as a config/prompt-version switch, same content.
+- **Reasoning effort as a cost knob** (2026-11-28). GPT-6 models spend hidden
+  reasoning tokens billed as output; `models.<tier>.reasoning_effort`
+  (none|low|medium|high|xhigh|max) exists in config, default `low`. A ladder
+  low → medium → high on the planner gives a cost–F1 curve of its own. At `low` the
+  Adult planner used 0 reasoning tokens in the first smoke run.
+- **Cache-free vs cache-warm cost** (2026-11-28). Repeats share an identical prompt
+  and hit OpenAI's prompt cache; decide how the thesis reports cost (cold, warm, or
+  both) — a small analysis helper can re-price any run from its logged tokens.
