@@ -1,0 +1,5 @@
+{"run_id": "20261128_185839_874cc2", "ts": "2026-11-28T17:58:39.460+00:00", "node": "executor", "event": "node_start"}
+{"run_id": "20261128_185839_874cc2", "ts": "2026-11-28T17:58:39.461+00:00", "node": "executor", "event": "fallback", "reason": "no planner plan; using fixed plan", "fixed_plan": "D:\\Thesis\\plans\\adult_logreg_v1.json"}
+{"run_id": "20261128_185839_874cc2", "ts": "2026-11-28T17:58:39.902+00:00", "node": "executor", "event": "node_done", "latency_s": 0.441523699904792}
+{"run_id": "20261128_185839_874cc2", "ts": "2026-11-28T17:58:39.905+00:00", "node": "evaluator", "event": "node_start"}
+{"run_id": "20261128_185839_874cc2", "ts": "2026-11-28T17:58:42.176+00:00", "node": "evaluator", "event": "node_done", "latency_s": 2.271062899962999}

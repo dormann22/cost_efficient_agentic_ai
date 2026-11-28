@@ -37,7 +37,7 @@ pipeline:
   # Enabled nodes
   # Without "planner", the executor runs `fixed_plan` instead (logged as a fallback).
   nodes: [context, planner, executor, evaluator]
-  fixed_plan: adult_manual_v1.json
+  fixed_plan: adult_tree_v1.json
   checkpointer: sqlite
 
 # What the context node puts in front of the planner

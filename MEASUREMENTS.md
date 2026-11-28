@@ -40,25 +40,27 @@ otherwise the numbers can't be reproduced.
   success rate (`failed_node == "planner"`), executor/evaluator failure rate, plan size
   (`plan_n_steps`), F1 / precision / recall.
 - **Compare against:** base LLM (`baseline/`, after update), floor (`M1-floor`, runs
-  `plans/adult_floor_v1.json`), handmade reference (`M1-no-planner` runs
-  `plans/adult_manual_v1.json`). Scored by `rf-v1` (primary) and `logreg-v1`
+  `plans/adult_floor_v1.json`), handmade references (`M1-ref-tree` runs
+  `plans/adult_tree_v1.json`, `M1-ref-logreg` runs `plans/adult_logreg_v1.json`). Scored by `rf-v1` (primary) and `logreg-v1`
   (secondary, preprocessing-sensitive): report both.
 - **Configurations:**
   - `M1-full`: context (schema + target + 5 sample rows) + planner + executor + evaluator
   - `M1-floor`: executor runs `plans/adult_floor_v1.json` (ordinal-encode every text column, nothing else; deterministic, 1 repeat)
-  - `M1-no-planner`: executor runs `plans/adult_manual_v1.json` (isolates planner cost/quality; deterministic, 1 repeat is enough)
+  - `M1-ref-tree`: executor runs `plans/adult_tree_v1.json` (handmade, no scaling — reference for rf; deterministic, 1 repeat)
+  - `M1-ref-logreg`: executor runs `plans/adult_logreg_v1.json` (handmade + standard scaling — reference for logreg; deterministic, 1 repeat)
   - `M1-schema-only`: context without sample rows (`context.sections=[schema,target]`)
   - `M1-no-context`: planner without any dataset description
 - **How to run** (from repo root, venv active; PowerShell quoting):
   ```powershell
   python scripts/run_linear.py --repeats 5 --label M1-full
   python scripts/run_linear.py --repeats 1 --label M1-floor --set "pipeline.nodes=[executor,evaluator]" --set "pipeline.fixed_plan=adult_floor_v1.json"
-  python scripts/run_linear.py --repeats 1 --label M1-no-planner --set "pipeline.nodes=[context,executor,evaluator]"
+  python scripts/run_linear.py --repeats 1 --label M1-ref-tree --set "pipeline.nodes=[executor,evaluator]" --set "pipeline.fixed_plan=adult_tree_v1.json"
+  python scripts/run_linear.py --repeats 1 --label M1-ref-logreg --set "pipeline.nodes=[executor,evaluator]" --set "pipeline.fixed_plan=adult_logreg_v1.json"
   python scripts/run_linear.py --repeats 5 --label M1-schema-only --set "context.sections=[schema,target]"
   python scripts/run_linear.py --repeats 5 --label M1-no-context --set "pipeline.nodes=[planner,executor,evaluator]"
   ```
   Results land in `logs/runs.jsonl` (filter by `label`); per-run detail in `logs/runs/<run_id>/`.
-- **Repeats:** 5 (1 for the deterministic no-planner variant). Expected spend: ≈ $0.01 per planner run → < $0.20 total.
+- **Repeats:** 5 (1 for the deterministic fixed-plan variants: floor, ref-tree, ref-logreg). Expected spend: ≈ $0.01 per planner run → < $0.20 total.
 - **Commit:** —
 - **Results:** —
 - **Notes:** smoke runs on a dirty tree (2026-10-26, not valid measurements): full
@@ -68,3 +70,5 @@ otherwise the numbers can't be reproduced.
   differences between configs may be within noise. → logreg secondary evaluator
   added; smoke (2026-11-28, dirty tree) rf / logreg: floor 0.7011 / 0.4868, handmade
   0.7045 / 0.6579 (logreg not converged on either — the handmade plan doesn't scale).
+  → split into `adult_tree_v1` (= old manual plan) and `adult_logreg_v1` (+ scaling):
+  smoke rf / logreg 0.7045 / 0.6579 vs 0.7053 / 0.6600 (converged).
