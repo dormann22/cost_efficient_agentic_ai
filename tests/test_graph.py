@@ -29,6 +29,9 @@ def test_full_linear_run_scores_and_logs_cost(toy_config):
     assert record["totals"]["input_tokens"] == 1000
     assert record["totals"]["cost_usd"] > 0  # priced via config, keyed by gpt-4o
     assert record["split_hash"] and record["config_hash"]
+    assert set(record["scores_by_evaluator"]) == set(toy_config.evaluation.evaluators)
+    assert record["scores"] == record["scores_by_evaluator"][record["primary_evaluator"]]
+    assert record["evaluator_versions"]["rf"] == "rf-v1"
     assert set(record["node_latency_s"]) == {"context", "planner", "executor", "evaluator"}
 
     (call,) = _calls(record, toy_config)

@@ -32,23 +32,27 @@ otherwise the numbers can't be reproduced.
 ## Entries
 
 ### M1 — Linear graph: context → planner → executor → evaluator
-- **Status:** ready (code exists, not measured — needs a commit first)
+- **Status:** ready (code committed in `a5c6457`; floor plan + logreg evaluator added 2026-11-28 — commit before measuring)
 - **Added:** 2026-10-26 — **Roadmap:** items 6–12 (measure in Phase 1b, item 15)
 - **What changed:** first end-to-end LangGraph pipeline, one gpt-4o planner call
   (JSON mode), op library executor fit on train, fixed RF evaluator.
-- **Measure:** tokens (in / cached / out), $ per run, latency per node, plan parse
+- **Measure:** F1 for both evaluators (+ logreg `converged`), tokens (in / cached / out), $ per run, latency per node, plan parse
   success rate (`failed_node == "planner"`), executor/evaluator failure rate, plan size
   (`plan_n_steps`), F1 / precision / recall.
-- **Compare against:** base LLM (`baseline/`, after update), floor, handmade reference
-  (`M1-no-planner` runs the handwritten plan, so it doubles as the reference for now).
+- **Compare against:** base LLM (`baseline/`, after update), floor (`M1-floor`, runs
+  `plans/adult_floor_v1.json`), handmade reference (`M1-no-planner` runs
+  `plans/adult_manual_v1.json`). Scored by `rf-v1` (primary) and `logreg-v1`
+  (secondary, preprocessing-sensitive): report both.
 - **Configurations:**
   - `M1-full`: context (schema + target + 5 sample rows) + planner + executor + evaluator
+  - `M1-floor`: executor runs `plans/adult_floor_v1.json` (ordinal-encode every text column, nothing else; deterministic, 1 repeat)
   - `M1-no-planner`: executor runs `plans/adult_manual_v1.json` (isolates planner cost/quality; deterministic, 1 repeat is enough)
   - `M1-schema-only`: context without sample rows (`context.sections=[schema,target]`)
   - `M1-no-context`: planner without any dataset description
 - **How to run** (from repo root, venv active; PowerShell quoting):
   ```powershell
   python scripts/run_linear.py --repeats 5 --label M1-full
+  python scripts/run_linear.py --repeats 1 --label M1-floor --set "pipeline.nodes=[executor,evaluator]" --set "pipeline.fixed_plan=adult_floor_v1.json"
   python scripts/run_linear.py --repeats 1 --label M1-no-planner --set "pipeline.nodes=[context,executor,evaluator]"
   python scripts/run_linear.py --repeats 5 --label M1-schema-only --set "context.sections=[schema,target]"
   python scripts/run_linear.py --repeats 5 --label M1-no-context --set "pipeline.nodes=[planner,executor,evaluator]"
@@ -58,4 +62,9 @@ otherwise the numbers can't be reproduced.
 - **Commit:** —
 - **Results:** —
 - **Notes:** smoke runs on a dirty tree (2026-10-26, not valid measurements): full
-  F1 0.7043, 1,738 in / 405 out tokens, $0.0084; no-planner F1 0.7045.
+  F1 0.7043, 1,738 in / 405 out tokens, $0.0084; no-planner F1 0.7045. Floor smoke
+  (2026-11-28, dirty tree): F1 0.7011 (P 0.774 / R 0.641). **The whole floor → reference
+  range is ~0.003 F1 with RF on Adult** — RF barely reacts to preprocessing, so quality
+  differences between configs may be within noise. → logreg secondary evaluator
+  added; smoke (2026-11-28, dirty tree) rf / logreg: floor 0.7011 / 0.4868, handmade
+  0.7045 / 0.6579 (logreg not converged on either — the handmade plan doesn't scale).

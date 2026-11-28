@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Repo root = two levels up from this file (src/agentprep/config.py -> repo/)
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -69,9 +69,27 @@ class ModelsCfg(BaseModel):
 
 
 class EvaluationCfg(BaseModel):
-    downstream_model: str
+    # Downstream models that score every run (versions live next to their params in
+    # evaluation.EVALUATORS and are logged per run). `primary` gives the headline
+    # `scores`; the others land in `scores_by_evaluator`.
+    evaluators: list[str] = ["rf"]
+    primary: str = "rf"
     metric: str
     f1_average: str = "binary"
+
+    @field_validator("evaluators")
+    @classmethod
+    def _known_evaluators(cls, v: list[str]) -> list[str]:
+        unknown = set(v) - set(EVALUATOR_NAMES)
+        if unknown or not v:
+            raise ValueError(f"evaluators must be a non-empty subset of {EVALUATOR_NAMES}, got {v}")
+        return v
+
+    @model_validator(mode="after")
+    def _primary_enabled(self) -> "EvaluationCfg":
+        if self.primary not in self.evaluators:
+            raise ValueError(f"evaluation.primary {self.primary!r} is not in evaluation.evaluators {self.evaluators}")
+        return self
 
 
 class PriceCfg(BaseModel):
@@ -91,6 +109,9 @@ class BudgetCfg(BaseModel):
 
 
 NODE_ORDER = ("context", "planner", "executor", "evaluator")
+# Must match agentprep.evaluation.EVALUATORS (kept here to avoid a circular import;
+# a test checks they agree).
+EVALUATOR_NAMES = ("rf", "logreg")
 
 
 class PipelineCfg(BaseModel):

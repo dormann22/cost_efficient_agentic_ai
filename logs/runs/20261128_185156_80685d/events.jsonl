@@ -1,0 +1,5 @@
+{"run_id": "20261128_185156_80685d", "ts": "2026-11-28T17:51:56.928+00:00", "node": "executor", "event": "node_start"}
+{"run_id": "20261128_185156_80685d", "ts": "2026-11-28T17:51:56.929+00:00", "node": "executor", "event": "fallback", "reason": "no planner plan; using fixed plan", "fixed_plan": "D:\\Thesis\\plans\\adult_floor_v1.json"}
+{"run_id": "20261128_185156_80685d", "ts": "2026-11-28T17:51:57.062+00:00", "node": "executor", "event": "node_done", "latency_s": 0.13335269992239773}
+{"run_id": "20261128_185156_80685d", "ts": "2026-11-28T17:51:57.064+00:00", "node": "evaluator", "event": "node_start"}
+{"run_id": "20261128_185156_80685d", "ts": "2026-11-28T17:52:01.559+00:00", "node": "evaluator", "event": "node_done", "latency_s": 4.4948202999075875}

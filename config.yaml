@@ -66,10 +66,13 @@ ops:
     - bin
 
 evaluation:
-  # Fixed baseline for now (RandomForestClassifier)
-  # Future plan: the agent chooses among several models (and task types,
-  # classification vs. regression) based on the preprocessed data.
-  downstream_model: random_forest
+  # Fixed downstream evaluators (models, params and versions in evaluation.py:
+  # EVALUATORS). Every enabled evaluator scores every run; `primary` is the headline
+  # score. rf = robust primary; logreg = preprocessing-sensitive secondary (RF barely
+  # reacts to preprocessing on Adult). Changing a model or its params invalidates
+  # earlier scores: bump its version in evaluation.py.
+  evaluators: [rf, logreg]
+  primary: rf
   metric: f1
   f1_average: binary
 

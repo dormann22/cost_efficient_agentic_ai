@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from agentprep.evaluation import train_and_score
+from agentprep.evaluation import score_all
 from agentprep.runtime import RunContext
 from agentprep.state import RunState
 
@@ -14,4 +14,5 @@ def evaluator_node(state: RunState, ctx: RunContext) -> RunState:
     else:
         ctx.logger.log_event("evaluator", "fallback", reason="no processed data; scoring raw data")
         df = ctx.raw_data()
-    return {"scores": train_and_score(df, ctx.config)}
+    by_evaluator = score_all(df, ctx.config)
+    return {"scores": by_evaluator[ctx.config.evaluation.primary], "scores_by_evaluator": by_evaluator}

@@ -1,0 +1,5 @@
+{
+  "steps": [
+    {"op": "encode", "columns": ["workclass", "education", "marital-status", "occupation", "relationship", "race", "sex", "native-country"], "params": {"method": "ordinal"}, "rationale": "F1 floor: the minimum that makes raw Adult numeric. No cleaning, no drops, no thought: ' ?' stays a category of its own, leading spaces stay."}
+  ]
+}

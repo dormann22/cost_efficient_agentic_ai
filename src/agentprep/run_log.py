@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from agentprep.config import REPO_ROOT, Config
+from agentprep.evaluation import EVALUATORS
 
 
 def _git(*args: str) -> str | None:
@@ -110,6 +111,9 @@ class RunLogger:
             "error": final_state.get("error"),
             "failed_node": final_state.get("failed_node"),
             "scores": final_state.get("scores"),
+            "scores_by_evaluator": final_state.get("scores_by_evaluator"),
+            "primary_evaluator": cfg.evaluation.primary,
+            "evaluator_versions": {n: EVALUATORS[n].version for n in cfg.evaluation.evaluators},
             "totals": self.totals(),
             "node_latency_s": node_latency,
             "fallbacks": [e for e in self.events if e["event"] == "fallback"],
