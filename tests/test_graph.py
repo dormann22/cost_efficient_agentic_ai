@@ -28,7 +28,7 @@ def test_full_linear_run_scores_and_logs_cost(toy_config):
     assert record["plan_source"] == "planner"
     assert 0 <= record["scores"]["f1"] <= 1
     assert record["totals"]["input_tokens"] == 1000
-    assert record["totals"]["cost_usd"] > 0  # priced via config, keyed by gpt-4o
+    assert record["totals"]["cost_usd"] > 0  # priced via config, keyed by the big model name
     assert record["split_hash"] and record["config_hash"]
     assert set(record["scores_by_evaluator"]) == set(toy_config.evaluation.evaluators)
     assert record["scores"] == record["scores_by_evaluator"][record["primary_evaluator"]]
@@ -144,3 +144,29 @@ def test_context_format_reaches_prompt_and_run_record(toy_config, fmt):
     assert record["context_format"] == fmt
     user_prompt = _calls(record, config)[0]["prompt"]["user"]
     assert ("  age: " in user_prompt) == (fmt == "text")
+
+
+def test_cost_accounts_for_cache_reads_writes_and_reasoning(toy_config):
+    """input includes cached + cache-written tokens; output includes reasoning tokens."""
+    record = run_pipeline(toy_config, chat_models=fake_llm(
+        json.dumps(TOY_PLAN), input_tokens=1_000_000, cached=200_000, cache_write=300_000,
+        output_tokens=100_000, reasoning=60_000))
+
+    price = toy_config.cost.pricing[toy_config.models.big.name]
+    expected = (0.5 * price.input_per_mtok + 0.2 * price.cached_input_per_mtok
+                + 0.3 * price.cache_write_per_mtok + 0.1 * price.output_per_mtok)
+    call = _calls(record, toy_config)[0]
+    assert call["cost_usd"] == pytest.approx(expected)
+    assert call["reasoning_tokens"] == 60_000 and call["cache_write_input_tokens"] == 300_000
+    assert call["reasoning_effort"] == toy_config.models.big.reasoning_effort
+    assert record["totals"]["reasoning_tokens"] == 60_000
+
+
+def test_unset_temperature_is_not_sent_and_reasoning_effort_is(toy_config):
+    from agentprep.config import ModelCfg
+    from agentprep.llm.client import _build_chat_model
+
+    model = _build_chat_model(ModelCfg(provider="openai", name="gpt-6.2-sol", reasoning_effort="low"))
+    assert model.temperature is None and model.reasoning_effort == "low"
+    model = _build_chat_model(ModelCfg(provider="openai", name="gpt-4o", temperature=0.0))
+    assert model.temperature == 0.0 and model.reasoning_effort is None

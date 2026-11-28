@@ -25,11 +25,12 @@ def _build_chat_model(model_cfg: ModelCfg) -> BaseChatModel:
     if model_cfg.provider == "openai":
         from langchain_openai import ChatOpenAI
 
-        return ChatOpenAI(
-            model=model_cfg.name,
-            temperature=model_cfg.temperature,
-            base_url=model_cfg.base_url,
-        )
+        optional = {
+            k: v
+            for k, v in (("temperature", model_cfg.temperature), ("reasoning_effort", model_cfg.reasoning_effort))
+            if v is not None
+        }
+        return ChatOpenAI(model=model_cfg.name, base_url=model_cfg.base_url, **optional)
     raise NotImplementedError(f"No backend for provider {model_cfg.provider!r}")
 
 
@@ -62,16 +63,20 @@ class LLMClient:
             self._chat_models[tier] = _build_chat_model(self._model_cfg(tier))
         return self._chat_models[tier]
 
-    def _cost(self, model_name: str, input_tokens: int, cached: int, output_tokens: int) -> float | None:
+    def _cost(
+        self, model_name: str, input_tokens: int, cached: int, output_tokens: int, cache_write: int = 0
+    ) -> float | None:
+        """$ for one call. `input_tokens` includes cached and cache-written tokens;
+        `output_tokens` includes hidden reasoning tokens (billed as output)."""
         price = self.config.cost.pricing.get(model_name)
         if price is None:
             return None
-        cached_price = price.cached_input_per_mtok
-        if cached_price is None:
-            cached_price = price.input_per_mtok
+        cached_price = price.input_per_mtok if price.cached_input_per_mtok is None else price.cached_input_per_mtok
+        write_price = price.input_per_mtok if price.cache_write_per_mtok is None else price.cache_write_per_mtok
         return (
-            (input_tokens - cached) / 1_000_000 * price.input_per_mtok
+            (input_tokens - cached - cache_write) / 1_000_000 * price.input_per_mtok
             + cached / 1_000_000 * cached_price
+            + cache_write / 1_000_000 * write_price
             + output_tokens / 1_000_000 * price.output_per_mtok
         )
 
@@ -103,6 +108,7 @@ class LLMClient:
             "tier": tier,
             "model": model_cfg.name,
             "temperature": model_cfg.temperature,
+            "reasoning_effort": model_cfg.reasoning_effort,
             "prompt_files": prompt_files or [],
             "prompt": {"system": system, "user": user},
         }
@@ -114,7 +120,8 @@ class LLMClient:
             self.run_logger.log_call(
                 {**record, "latency_s": time.perf_counter() - start, "success": False,
                  "error": f"{type(exc).__name__}: {exc}", "input_tokens": 0,
-                 "cached_input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
+                 "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 0,
+                 "reasoning_tokens": 0, "cost_usd": 0.0}
             )
             raise
         latency = time.perf_counter() - start
@@ -122,7 +129,10 @@ class LLMClient:
         usage = response.usage_metadata or {}
         input_tokens = usage.get("input_tokens", 0)
         output_tokens = usage.get("output_tokens", 0)
-        cached = (usage.get("input_token_details") or {}).get("cache_read", 0) or 0
+        input_details = usage.get("input_token_details") or {}
+        cached = input_details.get("cache_read", 0) or 0
+        cache_write = input_details.get("cache_creation", 0) or 0
+        reasoning = (usage.get("output_token_details") or {}).get("reasoning", 0) or 0
         text = response.content if isinstance(response.content, str) else str(response.content)
 
         record.update(
@@ -130,8 +140,10 @@ class LLMClient:
                 "model_id_returned": (response.response_metadata or {}).get("model_name"),
                 "input_tokens": input_tokens,
                 "cached_input_tokens": cached,
+                "cache_write_input_tokens": cache_write,
                 "output_tokens": output_tokens,
-                "cost_usd": self._cost(model_cfg.name, input_tokens, cached, output_tokens),
+                "reasoning_tokens": reasoning,  # part of output_tokens
+                "cost_usd": self._cost(model_cfg.name, input_tokens, cached, output_tokens, cache_write),
                 "latency_s": latency,
                 "response": text,
             }

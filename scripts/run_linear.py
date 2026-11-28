@@ -58,7 +58,8 @@ def main() -> None:
         print(
             f"[{i}/{args.repeats}] {record['run_id']} {record['status']}"
             f" f1={f1 if f1 is None else round(f1, 4)}"
-            f" tokens in/cached/out={totals['input_tokens']}/{totals['cached_input_tokens']}/{totals['output_tokens']}"
+            f" tokens in/cached/out(reasoning)={totals['input_tokens']}/{totals['cached_input_tokens']}"
+            f"/{totals['output_tokens']}({totals['reasoning_tokens']})"
             f" cost=${totals['cost_usd']:.4f} steps={record['plan_n_steps']}"
             + _secondary(record)
             + (f"\n    error in {record['failed_node']}: {record['error']}" if record["error"] else "")

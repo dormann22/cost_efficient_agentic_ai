@@ -59,7 +59,12 @@ class DataCfg(BaseModel):
 class ModelCfg(BaseModel):
     provider: str
     name: str
-    temperature: float = 0.0
+    # None = don't send it (provider default). Reasoning models (GPT-6 family) reject
+    # anything but the default, so LLM sampling can't be made deterministic there.
+    temperature: float | None = None
+    # Reasoning models only: how much hidden reasoning the model may spend (billed as
+    # output tokens). None = don't send it (provider default).
+    reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"] | None = None
     base_url: str | None = None
 
 
@@ -97,6 +102,9 @@ class PriceCfg(BaseModel):
     output_per_mtok: float
     # Defaults to input_per_mtok when the provider gives no cache discount.
     cached_input_per_mtok: float | None = None
+    # Price of input tokens written to the prompt cache (GPT-6 family: 1.25x input,
+    # 30-minute retention). Defaults to input_per_mtok.
+    cache_write_per_mtok: float | None = None
 
 
 class CostCfg(BaseModel):
