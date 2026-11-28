@@ -72,3 +72,26 @@ otherwise the numbers can't be reproduced.
   0.7045 / 0.6579 (logreg not converged on either — the handmade plan doesn't scale).
   → split into `adult_tree_v1` (= old manual plan) and `adult_logreg_v1` (+ scaling):
   smoke rf / logreg 0.7045 / 0.6579 vs 0.7053 / 0.6600 (converged).
+
+### M2 — Compact context format (serialization only, same content)
+- **Status:** pending
+- **Added:** 2026-11-28 — **Roadmap:** Phase 2, item 16a (alongside the profiler)
+- **What changed:** (planned) knob `context.format` choosing how the *same* context is
+  serialized into the planner prompt: `json_pretty` (today: `json.dumps(indent=2)`),
+  `json_compact` (no whitespace), `text` (one line per column + sample rows as CSV).
+  Logs stay human-readable regardless: full prompts are in `calls.jsonl`, and a small
+  viewer script can pretty-print any run's context.
+- **Measure:** input tokens and $ per planner call; F1 (rf + logreg); plan parse
+  success; whether the plan still handles details the format could hide (e.g. leading
+  spaces in `" Private"` are less visible in CSV than in quoted JSON strings).
+- **Compare against:** M1-full (`json_pretty`), same context sections and sample rows.
+- **Configurations:** `M2-json-compact`, `M2-text` (5 repeats each), vs M1-full.
+- **How to run:** (once the knob exists)
+  `python scripts/run_linear.py --repeats 5 --label M2-text --set context.format=text`
+- **Repeats:** 5
+- **Commit:** —
+- **Results:** —
+- **Notes:** offline estimate on the logged M1 smoke prompt (o200k tokenizer):
+  context block 1,015 tokens pretty → 594 compact JSON → 377 text (−63 %); whole user
+  prompt 1,456 tokens, so ≈ −37 % planner input. Pure serialization effect — must be
+  measured separately from the profiler (content change) so the two aren't conflated.
