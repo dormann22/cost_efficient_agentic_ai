@@ -5,6 +5,7 @@ from agentprep.config import (
     BudgetCfg,
     Config,
     CostCfg,
+    EVALUATOR_NAMES,
     DataCfg,
     DatasetCfg,
     EvaluationCfg,
@@ -14,7 +15,7 @@ from agentprep.config import (
     ProjectCfg,
 )
 from agentprep.data import freeze_or_load_split
-from agentprep.evaluation import train_and_score
+from agentprep.evaluation import EVALUATORS, score_all, train_and_score
 
 DATASET_NAME = "synthetic"
 
@@ -38,7 +39,7 @@ def _make_config(tmp_path, seed: int = 42) -> Config:
             big=ModelCfg(provider="openai", name="gpt-4o"),
             small=ModelCfg(provider="openai", name="gpt-4o-mini"),
         ),
-        evaluation=EvaluationCfg(downstream_model="random_forest", metric="f1", f1_average="binary"),
+        evaluation=EvaluationCfg(evaluators=["rf", "logreg"], primary="rf", metric="f1", f1_average="binary"),
         cost=CostCfg(pricing={}),
         budget=BudgetCfg(max_retries=3, max_usd_per_run=5),
     )
@@ -99,3 +100,35 @@ def test_train_and_score_rejects_dropped_rows(tmp_path):
 
     with pytest.raises(ValueError):
         train_and_score(truncated_df, config=_make_config(tmp_path))
+
+
+def test_logreg_evaluator_scores_and_reports_convergence(tmp_path):
+    df = _make_processed_df()
+    _freeze(df, tmp_path)
+
+    scores = train_and_score(df, config=_make_config(tmp_path), model="logreg")
+
+    assert set(scores) == {"f1", "precision", "recall", "converged"}
+    assert isinstance(scores["converged"], bool)
+    assert scores["f1"] > 0.9
+
+
+def test_score_all_runs_every_enabled_evaluator(tmp_path):
+    df = _make_processed_df()
+    _freeze(df, tmp_path)
+
+    by_evaluator = score_all(df, config=_make_config(tmp_path))
+
+    assert set(by_evaluator) == {"rf", "logreg"}
+    assert by_evaluator["rf"] == train_and_score(df, config=_make_config(tmp_path), model="rf")
+
+
+def test_config_evaluator_names_match_registry():
+    assert set(EVALUATOR_NAMES) == set(EVALUATORS)
+
+
+def test_primary_evaluator_must_be_enabled():
+    with pytest.raises(ValueError):
+        EvaluationCfg(evaluators=["logreg"], primary="rf", metric="f1")
+    with pytest.raises(ValueError):
+        EvaluationCfg(evaluators=["xgb"], primary="xgb", metric="f1")

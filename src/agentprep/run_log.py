@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from agentprep.config import REPO_ROOT, Config
+from agentprep.evaluation import EVALUATORS
 
 
 def _git(*args: str) -> str | None:
@@ -20,10 +21,20 @@ def _git(*args: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def git_state() -> dict[str, Any]:
-    """Commit + dirty flag. A dirty tree means the run can't be reproduced from the hash alone."""
+def git_state(ignore: list[Path] | None = None) -> dict[str, Any]:
+    """Commit + dirty flag. A dirty tree means the run can't be reproduced from the hash alone.
+
+    `ignore` paths (the logs dir) don't count: run logs are versioned in git, so every
+    run's own output would otherwise mark the tree dirty. Only code/config/data changes do.
+    """
     commit = _git("rev-parse", "HEAD")
-    status = _git("status", "--porcelain")
+    excludes = []
+    for path in ignore or []:
+        try:
+            excludes.append(f":(exclude){Path(path).resolve().relative_to(REPO_ROOT).as_posix()}")
+        except ValueError:
+            pass  # outside the repo: can't affect git status anyway
+    status = _git("status", "--porcelain", "--", ".", *excludes)
     return {"git_commit": commit, "git_dirty": bool(status) if status is not None else None}
 
 
@@ -75,7 +86,9 @@ class RunLogger:
             "llm_calls": len(self.calls),
             "input_tokens": sum(c.get("input_tokens", 0) for c in self.calls),
             "cached_input_tokens": sum(c.get("cached_input_tokens", 0) for c in self.calls),
+            "cache_write_input_tokens": sum(c.get("cache_write_input_tokens", 0) for c in self.calls),
             "output_tokens": sum(c.get("output_tokens", 0) for c in self.calls),
+            "reasoning_tokens": sum(c.get("reasoning_tokens", 0) for c in self.calls),
             "cost_usd": self.total_cost_usd,
             "llm_latency_s": sum(c.get("latency_s", 0.0) for c in self.calls),
         }
@@ -91,7 +104,7 @@ class RunLogger:
             "label": self.label,
             "started_at": self.started_at,
             "finished_at": now_iso(),
-            **git_state(),
+            **git_state(ignore=[self.logs_dir]),
             "config_hash": cfg.config_hash(),
             "seed": cfg.project.seed,
             "dataset": cfg.data.active,
@@ -99,9 +112,10 @@ class RunLogger:
             "nodes": cfg.pipeline.nodes,
             "context_sections": cfg.context.sections if "context" in cfg.pipeline.nodes else [],
             "context_sample_rows": cfg.context.sample_rows,
+            "context_format": cfg.context.format if "context" in cfg.pipeline.nodes else None,
             "ops_enabled": cfg.ops.enabled if cfg.ops else [],
             "models": {
-                tier: {"name": m.name, "temperature": m.temperature}
+                tier: {"name": m.name, "temperature": m.temperature, "reasoning_effort": m.reasoning_effort}
                 for tier, m in (("big", cfg.models.big), ("small", cfg.models.small))
             },
             "plan_source": final_state.get("plan_source"),
@@ -110,6 +124,9 @@ class RunLogger:
             "error": final_state.get("error"),
             "failed_node": final_state.get("failed_node"),
             "scores": final_state.get("scores"),
+            "scores_by_evaluator": final_state.get("scores_by_evaluator"),
+            "primary_evaluator": cfg.evaluation.primary,
+            "evaluator_versions": {n: EVALUATORS[n].version for n in cfg.evaluation.evaluators},
             "totals": self.totals(),
             "node_latency_s": node_latency,
             "fallbacks": [e for e in self.events if e["event"] == "fallback"],

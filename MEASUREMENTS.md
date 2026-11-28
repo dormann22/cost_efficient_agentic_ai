@@ -32,30 +32,112 @@ otherwise the numbers can't be reproduced.
 ## Entries
 
 ### M1 — Linear graph: context → planner → executor → evaluator
-- **Status:** ready (code exists, not measured — needs a commit first)
+- **Status:** ready — code at `f5246b1` (branch `evaluators-and-baselines`: floor plan, logreg evaluator, tree/logreg references, text context format, gpt-6.2-sol planner, dirty-check fix). Measure on a clean tree; fill in the commit the runs report.
 - **Added:** 2026-10-26 — **Roadmap:** items 6–12 (measure in Phase 1b, item 15)
-- **What changed:** first end-to-end LangGraph pipeline, one gpt-4o planner call
-  (JSON mode), op library executor fit on train, fixed RF evaluator.
-- **Measure:** tokens (in / cached / out), $ per run, latency per node, plan parse
+- **What changed:** first end-to-end LangGraph pipeline, one planner call (JSON mode;
+  **gpt-6.2-sol, reasoning_effort=low since 2026-11-28**, was gpt-4o), op library
+  executor fit on train, fixed RF + logreg evaluators.
+- **Measure:** F1 for both evaluators (+ logreg `converged`), tokens (in / cached / out), $ per run, latency per node, plan parse
   success rate (`failed_node == "planner"`), executor/evaluator failure rate, plan size
   (`plan_n_steps`), F1 / precision / recall.
-- **Compare against:** base LLM (`baseline/`, after update), floor, handmade reference
-  (`M1-no-planner` runs the handwritten plan, so it doubles as the reference for now).
+- **Compare against:** base LLM (`baseline/`, after update), floor (`M1-floor`, runs
+  `plans/adult_floor_v1.json`), handmade references (`M1-ref-tree` runs
+  `plans/adult_tree_v1.json`, `M1-ref-logreg` runs `plans/adult_logreg_v1.json`). Scored by `rf-v1` (primary) and `logreg-v1`
+  (secondary, preprocessing-sensitive): report both.
 - **Configurations:**
   - `M1-full`: context (schema + target + 5 sample rows) + planner + executor + evaluator
-  - `M1-no-planner`: executor runs `plans/adult_manual_v1.json` (isolates planner cost/quality; deterministic, 1 repeat is enough)
+  - `M1-floor`: executor runs `plans/adult_floor_v1.json` (ordinal-encode every text column, nothing else; deterministic, 1 repeat)
+  - `M1-ref-tree`: executor runs `plans/adult_tree_v1.json` (handmade, no scaling — reference for rf; deterministic, 1 repeat)
+  - `M1-ref-logreg`: executor runs `plans/adult_logreg_v1.json` (handmade + standard scaling — reference for logreg; deterministic, 1 repeat)
   - `M1-schema-only`: context without sample rows (`context.sections=[schema,target]`)
   - `M1-no-context`: planner without any dataset description
 - **How to run** (from repo root, venv active; PowerShell quoting):
   ```powershell
   python scripts/run_linear.py --repeats 5 --label M1-full
-  python scripts/run_linear.py --repeats 1 --label M1-no-planner --set "pipeline.nodes=[context,executor,evaluator]"
+  python scripts/run_linear.py --repeats 1 --label M1-floor --set "pipeline.nodes=[executor,evaluator]" --set "pipeline.fixed_plan=adult_floor_v1.json"
+  python scripts/run_linear.py --repeats 1 --label M1-ref-tree --set "pipeline.nodes=[executor,evaluator]" --set "pipeline.fixed_plan=adult_tree_v1.json"
+  python scripts/run_linear.py --repeats 1 --label M1-ref-logreg --set "pipeline.nodes=[executor,evaluator]" --set "pipeline.fixed_plan=adult_logreg_v1.json"
   python scripts/run_linear.py --repeats 5 --label M1-schema-only --set "context.sections=[schema,target]"
   python scripts/run_linear.py --repeats 5 --label M1-no-context --set "pipeline.nodes=[planner,executor,evaluator]"
   ```
   Results land in `logs/runs.jsonl` (filter by `label`); per-run detail in `logs/runs/<run_id>/`.
-- **Repeats:** 5 (1 for the deterministic no-planner variant). Expected spend: ≈ $0.01 per planner run → < $0.20 total.
+- **Repeats:** 5 (1 for the deterministic fixed-plan variants: floor, ref-tree, ref-logreg). Expected spend: ≈ $0.01 per planner run → < $0.20 total.
 - **Commit:** —
 - **Results:** —
-- **Notes:** smoke runs on a dirty tree (2026-10-26, not valid measurements): full
-  F1 0.7043, 1,738 in / 405 out tokens, $0.0084; no-planner F1 0.7045.
+- **Notes:** ⚠ **Model changed 2026-11-28:** gpt-4o → gpt-6.2-sol (reasoning model,
+  temperature can't be set → real LLM-side variance). Smoke 2026-11-28 (`f5246b1`
+  minus the dirty-check fix): rf 0.7032 / logreg 0.6586 (converged), 1,107 in (1,104
+  cache-written) / 478 out / 0 reasoning tokens, $0.0075, 6.9 s, 8 steps.
+  ⚠ **Prompt cache confounds repeats:** the first call writes the prompt to cache
+  (1.25× input price); identical repeats within ~30 min read it at $0.10/M. With a
+  fixed sampling seed the M1 prompt is identical across repeats, so runs 2–5 will be
+  cheaper than run 1. Report observed cost *and* a cache-free cost re-priced from the
+  logged token counts (`input_tokens`, `cached_input_tokens`,
+  `cache_write_input_tokens` are all in `calls.jsonl`).
+  ⚠ **Context format changed 2026-11-28:** M1 now runs with the default
+  `context.format: text` (one line per column + CSV sample rows); the 2026-10-26 smoke
+  runs used indented JSON (`json_pretty`), so their token counts are not comparable
+  to M1. `run.json` records `context_format` from now on.
+  Smoke runs on a dirty tree (2026-10-26, not valid measurements): full
+  F1 0.7043, 1,738 in / 405 out tokens, $0.0084; no-planner F1 0.7045. Floor smoke
+  (2026-11-28, dirty tree): F1 0.7011 (P 0.774 / R 0.641). **The whole floor → reference
+  range is ~0.003 F1 with RF on Adult** — RF barely reacts to preprocessing, so quality
+  differences between configs may be within noise. → logreg secondary evaluator
+  added; smoke (2026-11-28, dirty tree) rf / logreg: floor 0.7011 / 0.4868, handmade
+  0.7045 / 0.6579 (logreg not converged on either — the handmade plan doesn't scale).
+  → split into `adult_tree_v1` (= old manual plan) and `adult_logreg_v1` (+ scaling):
+  smoke rf / logreg 0.7045 / 0.6579 vs 0.7053 / 0.6600 (converged).
+
+### M2 — Compact context format (serialization only, same content)
+- **Status:** ready
+- **Added:** 2026-11-28 — **Roadmap:** item 16a (pulled forward from Phase 2, done 2026-11-28)
+- **What changed:** knob `context.format` (`format_context` in `nodes/context.py`)
+  choosing how the *same* context is serialized into the planner prompt: `text` (one
+  line per column + sample rows as CSV) — **the new default since 2026-11-28** —,
+  `json_compact` (no whitespace), `json_pretty` (indented JSON, the default before).
+  Logs stay human-readable regardless: full prompts are in `calls.jsonl`, and a small
+  viewer script can pretty-print any run's context.
+- **Measure:** input tokens and $ per planner call; F1 (rf + logreg); plan parse
+  success; whether the plan still handles details the format could hide (e.g. leading
+  spaces in `" Private"` are less visible in CSV than in quoted JSON strings).
+- **Compare against:** M1-full (now = `text`), same context sections and sample rows.
+- **Configurations:** `M2-json-pretty` (old format), `M2-json-compact` (5 repeats
+  each), vs M1-full (`text`).
+- **How to run:**
+  ```powershell
+  python scripts/run_linear.py --repeats 5 --label M2-json-pretty --set context.format=json_pretty
+  python scripts/run_linear.py --repeats 5 --label M2-json-compact --set context.format=json_compact
+  ```
+- **Repeats:** 5
+- **Commit:** —
+- **Results:** —
+- **Notes:** rendered real Adult planner prompt (system + user, o200k tokenizer, no
+  LLM call): json_pretty 1,727 → json_compact 1,307 → text 1,097 tokens (−36 %).
+  Earlier offline estimate on the logged M1 smoke prompt:
+  context block 1,015 tokens pretty → 594 compact JSON → 377 text (−63 %); whole user
+  prompt 1,456 tokens, so ≈ −37 % planner input. Pure serialization effect — must be
+  measured separately from the profiler (content change) so the two aren't conflated.
+
+## Ideas backlog
+
+Cost-saving or measurable-technique ideas noted while working — not yet planned as a
+measurement point or scheduled on the roadmap. Promote one to an `M<n>` entry when
+it's picked up.
+
+- **Prompt-cache-friendly prompt order** (2026-11-28, likely Phase 3). OpenAI bills a
+  repeated prompt *prefix* at a discount (cached input tokens) once it is ≥ 1,024
+  tokens and identical between calls. Today the order is system prompt → task →
+  dataset context (varies per run) → op list (always the same), so the static op list
+  sits after the variable part and can never be cached. Moving the op list (and other
+  static text) into the system prompt makes the static prefix longer and may cross the
+  1,024-token threshold. Matters for repeats and especially the Phase 3 retry loop,
+  where the same prefix is sent again. Measure: `cached_input_tokens` and $ per call,
+  prompt order as a config/prompt-version switch, same content.
+- **Reasoning effort as a cost knob** (2026-11-28). GPT-6 models spend hidden
+  reasoning tokens billed as output; `models.<tier>.reasoning_effort`
+  (none|low|medium|high|xhigh|max) exists in config, default `low`. A ladder
+  low → medium → high on the planner gives a cost–F1 curve of its own. At `low` the
+  Adult planner used 0 reasoning tokens in the first smoke run.
+- **Cache-free vs cache-warm cost** (2026-11-28). Repeats share an identical prompt
+  and hit OpenAI's prompt cache; decide how the thesis reports cost (cold, warm, or
+  both) — a small analysis helper can re-price any run from its logged tokens.

@@ -64,7 +64,14 @@ def toy_config(tmp_path) -> Config:
     return config
 
 
-def fake_llm(*responses: str, input_tokens: int = 1000, cached: int = 0, output_tokens: int = 100):
+def fake_llm(
+    *responses: str,
+    input_tokens: int = 1000,
+    cached: int = 0,
+    output_tokens: int = 100,
+    cache_write: int = 0,
+    reasoning: int = 0,
+):
     """Chat models per tier whose 'big' model answers with `responses` in order, with token usage."""
     messages = [
         AIMessage(
@@ -73,7 +80,8 @@ def fake_llm(*responses: str, input_tokens: int = 1000, cached: int = 0, output_
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "total_tokens": input_tokens + output_tokens,
-                "input_token_details": {"cache_read": cached},
+                "input_token_details": {"cache_read": cached, "cache_creation": cache_write},
+                "output_token_details": {"reasoning": reasoning},
             },
             response_metadata={"model_name": "fake-model"},
         )

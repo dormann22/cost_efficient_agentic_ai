@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import json
 from string import Template
 
+from agentprep.nodes.context import format_context
 from agentprep.ops import describe_ops
 from agentprep.plan import Plan
 from agentprep.runtime import RunContext
@@ -23,7 +23,7 @@ def render_prompts(ctx: RunContext, context: dict | None) -> tuple[str, str, lis
     user = user_template.substitute(
         task=dataset_cfg.task,
         target_column=dataset_cfg.target_column,
-        context=json.dumps(context, indent=2, ensure_ascii=False) if context else NO_CONTEXT,
+        context=format_context(context, cfg.context.format) if context else NO_CONTEXT,
         ops=describe_ops(cfg.ops.enabled),
     )
     return system, user, [cfg.planner.system_prompt, cfg.planner.user_prompt]

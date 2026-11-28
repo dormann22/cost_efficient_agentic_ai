@@ -15,6 +15,7 @@ class RunState(TypedDict, total=False):
     plan: dict             # Plan.model_dump()
     plan_source: str       # "planner" | "fixed"
     processed_ref: str     # path to the processed data (parquet)
-    scores: dict           # train_and_score output
+    scores: dict           # primary evaluator's scores (evaluation.primary)
+    scores_by_evaluator: dict  # {evaluator name: scores} for every enabled evaluator
     error: str             # set by the first node that fails; later nodes don't run
     failed_node: str

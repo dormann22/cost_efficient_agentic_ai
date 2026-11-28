@@ -21,15 +21,20 @@ data:
       source_url: ""
 
 models:
+  # Switched from gpt-4o / gpt-4o-mini on 2026-11-28 (before any M1 measurement).
+  # GPT-6 models are reasoning models: they reject temperature != 1, so temperature
+  # is left unset (provider default) and LLM-side variance is real -> repeats matter.
+  # reasoning_effort (none|low|medium|high|xhigh|max; gpt-6.2-sol rejects none) is a
+  # cost knob: hidden reasoning tokens are billed as output.
   big:
     provider: openai
-    name: gpt-4o
-    temperature: 0.0
+    name: gpt-6.2-sol
+    reasoning_effort: low
     # base_url: null
   small:
     provider: openai
-    name: gpt-4o-mini
-    temperature: 0.0
+    name: gpt-6-luna
+    reasoning_effort: low
 
 # Which pieces of the agent run. Everything here can be overridden per run with
 # `--set key=value` (see scripts/run_linear.py); the effective config is logged.
@@ -37,13 +42,16 @@ pipeline:
   # Enabled nodes
   # Without "planner", the executor runs `fixed_plan` instead (logged as a fallback).
   nodes: [context, planner, executor, evaluator]
-  fixed_plan: adult_manual_v1.json
+  fixed_plan: adult_tree_v1.json
   checkpointer: sqlite
 
 # What the context node puts in front of the planner
 context:
   sections: [schema, target, samples]   # any subset
   sample_rows: 5                        # rows sampled from TRAIN only
+  # Serialization in the prompt: text (one line per column + CSV rows, default since
+  # 2026-11-28) | json_compact | json_pretty (indented JSON, the format before that).
+  format: text
 
 planner:
   tier: big
@@ -66,16 +74,32 @@ ops:
     - bin
 
 evaluation:
-  # Fixed baseline for now (RandomForestClassifier)
-  # Future plan: the agent chooses among several models (and task types,
-  # classification vs. regression) based on the preprocessed data.
-  downstream_model: random_forest
+  # Fixed downstream evaluators (models, params and versions in evaluation.py:
+  # EVALUATORS). Every enabled evaluator scores every run; `primary` is the headline
+  # score. rf = robust primary; logreg = preprocessing-sensitive secondary (RF barely
+  # reacts to preprocessing on Adult). Changing a model or its params invalidates
+  # earlier scores: bump its version in evaluation.py.
+  evaluators: [rf, logreg]
+  primary: rf
   metric: f1
   f1_average: binary
 
-# USD per 1M tokens, keyed by models.<tier>.name.
+# USD per 1M tokens, keyed by models.<tier>.name. Standard tier, short context
+# (<= 272K input). GPT-6 prices from developers.openai.com/api/docs/pricing, checked
+# 2026-11-28 (also confirmed by the user); cache_write = 30-minute retention rate.
+# gpt-4o entries kept so older run logs can still be re-priced.
 cost:
   pricing:
+    gpt-6.2-sol:
+      input_per_mtok: 2.00
+      cached_input_per_mtok: 0.10
+      cache_write_per_mtok: 2.50
+      output_per_mtok: 10.00
+    gpt-6-luna:
+      input_per_mtok: 0.10
+      cached_input_per_mtok: 0.01
+      cache_write_per_mtok: 0.125
+      output_per_mtok: 0.50
     gpt-4o:
       input_per_mtok: 2.50
       cached_input_per_mtok: 1.25

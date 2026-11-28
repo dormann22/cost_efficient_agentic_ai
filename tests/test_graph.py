@@ -6,6 +6,7 @@ from conftest import TOY_PLAN, fake_llm
 from agentprep.graph import run_pipeline
 from agentprep.llm import BudgetExceeded
 from agentprep.nodes import context_node
+from agentprep.nodes.context import format_context
 from agentprep.nodes.planner import NO_CONTEXT
 from agentprep.plan import Plan
 from agentprep.runtime import RunContext
@@ -27,8 +28,11 @@ def test_full_linear_run_scores_and_logs_cost(toy_config):
     assert record["plan_source"] == "planner"
     assert 0 <= record["scores"]["f1"] <= 1
     assert record["totals"]["input_tokens"] == 1000
-    assert record["totals"]["cost_usd"] > 0  # priced via config, keyed by gpt-4o
+    assert record["totals"]["cost_usd"] > 0  # priced via config, keyed by the big model name
     assert record["split_hash"] and record["config_hash"]
+    assert set(record["scores_by_evaluator"]) == set(toy_config.evaluation.evaluators)
+    assert record["scores"] == record["scores_by_evaluator"][record["primary_evaluator"]]
+    assert record["evaluator_versions"]["rf"] == "rf-v1"
     assert set(record["node_latency_s"]) == {"context", "planner", "executor", "evaluator"}
 
     (call,) = _calls(record, toy_config)
@@ -105,3 +109,75 @@ def test_budget_stops_further_calls(toy_config):
     ctx.llm.call_json(**kwargs)
     with pytest.raises(BudgetExceeded):
         ctx.llm.call_json(**kwargs)
+
+
+CONTEXT = {
+    "n_train_rows": 3,
+    "columns": [{"name": "age", "dtype": "float64"}, {"name": "color", "dtype": "str"}],
+    "target": {"column": "label", "classes": [" no", " yes"]},
+    "sample_rows": [{"age": 30.0, "color": " red"}, {"age": None, "color": " ?"}],
+}
+
+
+def test_text_format_is_one_line_per_column_with_csv_rows():
+    text = format_context(CONTEXT, "text")
+    lines = text.splitlines()
+    assert "  age: float64" in lines and "  color: str" in lines
+    assert "target: label, classes [' no', ' yes']" in lines  # label spaces stay visible
+    assert lines[-3:] == ["age,color", "30.0, red", ", ?"]  # None -> empty field, spaces kept
+
+
+def test_json_formats_carry_the_same_content():
+    assert json.loads(format_context(CONTEXT, "json_pretty")) == CONTEXT
+    assert json.loads(format_context(CONTEXT, "json_compact")) == CONTEXT
+    assert len(format_context(CONTEXT, "json_compact")) < len(format_context(CONTEXT, "json_pretty"))
+    with pytest.raises(ValueError):
+        format_context(CONTEXT, "yaml")
+
+
+@pytest.mark.parametrize("fmt", ["text", "json_compact", "json_pretty"])
+def test_context_format_reaches_prompt_and_run_record(toy_config, fmt):
+    config = _with(toy_config, context=toy_config.context.model_copy(update={"format": fmt}))
+    record = run_pipeline(config, chat_models=fake_llm(json.dumps(TOY_PLAN)))
+
+    assert record["status"] == "ok", record["error"]
+    assert record["context_format"] == fmt
+    user_prompt = _calls(record, config)[0]["prompt"]["user"]
+    assert ("  age: " in user_prompt) == (fmt == "text")
+
+
+def test_cost_accounts_for_cache_reads_writes_and_reasoning(toy_config):
+    """input includes cached + cache-written tokens; output includes reasoning tokens."""
+    record = run_pipeline(toy_config, chat_models=fake_llm(
+        json.dumps(TOY_PLAN), input_tokens=1_000_000, cached=200_000, cache_write=300_000,
+        output_tokens=100_000, reasoning=60_000))
+
+    price = toy_config.cost.pricing[toy_config.models.big.name]
+    expected = (0.5 * price.input_per_mtok + 0.2 * price.cached_input_per_mtok
+                + 0.3 * price.cache_write_per_mtok + 0.1 * price.output_per_mtok)
+    call = _calls(record, toy_config)[0]
+    assert call["cost_usd"] == pytest.approx(expected)
+    assert call["reasoning_tokens"] == 60_000 and call["cache_write_input_tokens"] == 300_000
+    assert call["reasoning_effort"] == toy_config.models.big.reasoning_effort
+    assert record["totals"]["reasoning_tokens"] == 60_000
+
+
+def test_unset_temperature_is_not_sent_and_reasoning_effort_is(toy_config):
+    from agentprep.config import ModelCfg
+    from agentprep.llm.client import _build_chat_model
+
+    model = _build_chat_model(ModelCfg(provider="openai", name="gpt-6.2-sol", reasoning_effort="low"))
+    assert model.temperature is None and model.reasoning_effort == "low"
+    model = _build_chat_model(ModelCfg(provider="openai", name="gpt-4o", temperature=0.0))
+    assert model.temperature == 0.0 and model.reasoning_effort is None
+
+
+def test_run_logs_do_not_mark_the_tree_dirty():
+    from agentprep.config import REPO_ROOT
+    from agentprep.run_log import git_state
+
+    logs = REPO_ROOT / "logs"
+    with_logs_ignored = git_state(ignore=[logs])["git_dirty"]
+    plain = git_state()["git_dirty"]
+    # ignoring can only make the tree cleaner, never dirtier
+    assert not (with_logs_ignored and not plain)
