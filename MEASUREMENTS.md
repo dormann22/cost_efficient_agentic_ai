@@ -32,7 +32,7 @@ otherwise the numbers can't be reproduced.
 ## Entries
 
 ### M1 — Linear graph: context → planner → executor → evaluator
-- **Status:** ready (code committed in `a5c6457`; floor plan + logreg evaluator added 2026-11-28 — commit before measuring)
+- **Status:** ready — code at `a4008bd` (branch `evaluators-and-baselines`: floor plan, logreg evaluator, tree/logreg references). Measure on a clean tree; fill in the commit the runs report.
 - **Added:** 2026-10-26 — **Roadmap:** items 6–12 (measure in Phase 1b, item 15)
 - **What changed:** first end-to-end LangGraph pipeline, one gpt-4o planner call
   (JSON mode), op library executor fit on train, fixed RF evaluator.
