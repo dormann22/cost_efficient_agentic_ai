@@ -170,3 +170,14 @@ def test_unset_temperature_is_not_sent_and_reasoning_effort_is(toy_config):
     assert model.temperature is None and model.reasoning_effort == "low"
     model = _build_chat_model(ModelCfg(provider="openai", name="gpt-4o", temperature=0.0))
     assert model.temperature == 0.0 and model.reasoning_effort is None
+
+
+def test_run_logs_do_not_mark_the_tree_dirty():
+    from agentprep.config import REPO_ROOT
+    from agentprep.run_log import git_state
+
+    logs = REPO_ROOT / "logs"
+    with_logs_ignored = git_state(ignore=[logs])["git_dirty"]
+    plain = git_state()["git_dirty"]
+    # ignoring can only make the tree cleaner, never dirtier
+    assert not (with_logs_ignored and not plain)
