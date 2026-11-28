@@ -35,6 +35,22 @@ def make_toy_df(n: int = 80) -> pd.DataFrame:
     )
 
 
+def toy_overrides(tmp_path) -> list[str]:
+    """Config overrides pointing everything at the toy dataset under tmp_path."""
+    return [
+        f"paths.data_raw={(tmp_path / 'raw').as_posix()}",
+        f"paths.data_processed={(tmp_path / 'processed').as_posix()}",
+        f"paths.logs={(tmp_path / 'logs').as_posix()}",
+        f"paths.plans={(tmp_path / 'plans').as_posix()}",
+        f"paths.prompts={(REPO_ROOT / 'prompts').as_posix()}",
+        "data.active=toy",
+        "data.catalog.toy={target_column: label, task: classification, "
+        "positive_class: 'yes', test_size: 0.25, file: toy.csv}",
+        "pipeline.fixed_plan=toy_plan.json",
+        "pipeline.checkpointer=memory",
+    ]
+
+
 @pytest.fixture
 def toy_config(tmp_path) -> Config:
     """Config pointing at a toy CSV dataset with a frozen split, everything under tmp_path."""
@@ -43,20 +59,7 @@ def toy_config(tmp_path) -> Config:
     make_toy_df().to_csv(tmp_path / "raw" / "toy.csv", index=False)
     (tmp_path / "plans" / "toy_plan.json").write_text(json.dumps(TOY_PLAN), encoding="utf-8")
 
-    config = load_config(
-        overrides=[
-            f"paths.data_raw={(tmp_path / 'raw').as_posix()}",
-            f"paths.data_processed={(tmp_path / 'processed').as_posix()}",
-            f"paths.logs={(tmp_path / 'logs').as_posix()}",
-            f"paths.plans={(tmp_path / 'plans').as_posix()}",
-            f"paths.prompts={(REPO_ROOT / 'prompts').as_posix()}",
-            "data.active=toy",
-            "data.catalog.toy={target_column: label, task: classification, "
-            "positive_class: 'yes', test_size: 0.25, file: toy.csv}",
-            "pipeline.fixed_plan=toy_plan.json",
-            "pipeline.checkpointer=memory",
-        ]
-    )
+    config = load_config(overrides=toy_overrides(tmp_path))
     df = load_raw_dataset(config)
     freeze_or_load_split(
         df, config.active_dataset(), "toy", seed=42, processed_dir=config.path("data_processed")
