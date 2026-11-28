@@ -6,6 +6,7 @@ from conftest import TOY_PLAN, fake_llm
 from agentprep.graph import run_pipeline
 from agentprep.llm import BudgetExceeded
 from agentprep.nodes import context_node
+from agentprep.nodes.context import format_context
 from agentprep.nodes.planner import NO_CONTEXT
 from agentprep.plan import Plan
 from agentprep.runtime import RunContext
@@ -108,3 +109,38 @@ def test_budget_stops_further_calls(toy_config):
     ctx.llm.call_json(**kwargs)
     with pytest.raises(BudgetExceeded):
         ctx.llm.call_json(**kwargs)
+
+
+CONTEXT = {
+    "n_train_rows": 3,
+    "columns": [{"name": "age", "dtype": "float64"}, {"name": "color", "dtype": "str"}],
+    "target": {"column": "label", "classes": [" no", " yes"]},
+    "sample_rows": [{"age": 30.0, "color": " red"}, {"age": None, "color": " ?"}],
+}
+
+
+def test_text_format_is_one_line_per_column_with_csv_rows():
+    text = format_context(CONTEXT, "text")
+    lines = text.splitlines()
+    assert "  age: float64" in lines and "  color: str" in lines
+    assert "target: label, classes [' no', ' yes']" in lines  # label spaces stay visible
+    assert lines[-3:] == ["age,color", "30.0, red", ", ?"]  # None -> empty field, spaces kept
+
+
+def test_json_formats_carry_the_same_content():
+    assert json.loads(format_context(CONTEXT, "json_pretty")) == CONTEXT
+    assert json.loads(format_context(CONTEXT, "json_compact")) == CONTEXT
+    assert len(format_context(CONTEXT, "json_compact")) < len(format_context(CONTEXT, "json_pretty"))
+    with pytest.raises(ValueError):
+        format_context(CONTEXT, "yaml")
+
+
+@pytest.mark.parametrize("fmt", ["text", "json_compact", "json_pretty"])
+def test_context_format_reaches_prompt_and_run_record(toy_config, fmt):
+    config = _with(toy_config, context=toy_config.context.model_copy(update={"format": fmt}))
+    record = run_pipeline(config, chat_models=fake_llm(json.dumps(TOY_PLAN)))
+
+    assert record["status"] == "ok", record["error"]
+    assert record["context_format"] == fmt
+    user_prompt = _calls(record, config)[0]["prompt"]["user"]
+    assert ("  age: " in user_prompt) == (fmt == "text")

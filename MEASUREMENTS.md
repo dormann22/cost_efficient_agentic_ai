@@ -63,7 +63,11 @@ otherwise the numbers can't be reproduced.
 - **Repeats:** 5 (1 for the deterministic fixed-plan variants: floor, ref-tree, ref-logreg). Expected spend: ≈ $0.01 per planner run → < $0.20 total.
 - **Commit:** —
 - **Results:** —
-- **Notes:** smoke runs on a dirty tree (2026-10-26, not valid measurements): full
+- **Notes:** ⚠ **Context format changed 2026-11-28:** M1 now runs with the default
+  `context.format: text` (one line per column + CSV sample rows); the 2026-10-26 smoke
+  runs used indented JSON (`json_pretty`), so their token counts are not comparable
+  to M1. `run.json` records `context_format` from now on.
+  Smoke runs on a dirty tree (2026-10-26, not valid measurements): full
   F1 0.7043, 1,738 in / 405 out tokens, $0.0084; no-planner F1 0.7045. Floor smoke
   (2026-11-28, dirty tree): F1 0.7011 (P 0.774 / R 0.641). **The whole floor → reference
   range is ~0.003 F1 with RF on Adult** — RF barely reacts to preprocessing, so quality
@@ -74,24 +78,47 @@ otherwise the numbers can't be reproduced.
   smoke rf / logreg 0.7045 / 0.6579 vs 0.7053 / 0.6600 (converged).
 
 ### M2 — Compact context format (serialization only, same content)
-- **Status:** pending
-- **Added:** 2026-11-28 — **Roadmap:** Phase 2, item 16a (alongside the profiler)
-- **What changed:** (planned) knob `context.format` choosing how the *same* context is
-  serialized into the planner prompt: `json_pretty` (today: `json.dumps(indent=2)`),
-  `json_compact` (no whitespace), `text` (one line per column + sample rows as CSV).
+- **Status:** ready
+- **Added:** 2026-11-28 — **Roadmap:** item 16a (pulled forward from Phase 2, done 2026-11-28)
+- **What changed:** knob `context.format` (`format_context` in `nodes/context.py`)
+  choosing how the *same* context is serialized into the planner prompt: `text` (one
+  line per column + sample rows as CSV) — **the new default since 2026-11-28** —,
+  `json_compact` (no whitespace), `json_pretty` (indented JSON, the default before).
   Logs stay human-readable regardless: full prompts are in `calls.jsonl`, and a small
   viewer script can pretty-print any run's context.
 - **Measure:** input tokens and $ per planner call; F1 (rf + logreg); plan parse
   success; whether the plan still handles details the format could hide (e.g. leading
   spaces in `" Private"` are less visible in CSV than in quoted JSON strings).
-- **Compare against:** M1-full (`json_pretty`), same context sections and sample rows.
-- **Configurations:** `M2-json-compact`, `M2-text` (5 repeats each), vs M1-full.
-- **How to run:** (once the knob exists)
-  `python scripts/run_linear.py --repeats 5 --label M2-text --set context.format=text`
+- **Compare against:** M1-full (now = `text`), same context sections and sample rows.
+- **Configurations:** `M2-json-pretty` (old format), `M2-json-compact` (5 repeats
+  each), vs M1-full (`text`).
+- **How to run:**
+  ```powershell
+  python scripts/run_linear.py --repeats 5 --label M2-json-pretty --set context.format=json_pretty
+  python scripts/run_linear.py --repeats 5 --label M2-json-compact --set context.format=json_compact
+  ```
 - **Repeats:** 5
 - **Commit:** —
 - **Results:** —
-- **Notes:** offline estimate on the logged M1 smoke prompt (o200k tokenizer):
+- **Notes:** rendered real Adult planner prompt (system + user, o200k tokenizer, no
+  LLM call): json_pretty 1,727 → json_compact 1,307 → text 1,097 tokens (−36 %).
+  Earlier offline estimate on the logged M1 smoke prompt:
   context block 1,015 tokens pretty → 594 compact JSON → 377 text (−63 %); whole user
   prompt 1,456 tokens, so ≈ −37 % planner input. Pure serialization effect — must be
   measured separately from the profiler (content change) so the two aren't conflated.
+
+## Ideas backlog
+
+Cost-saving or measurable-technique ideas noted while working — not yet planned as a
+measurement point or scheduled on the roadmap. Promote one to an `M<n>` entry when
+it's picked up.
+
+- **Prompt-cache-friendly prompt order** (2026-11-28, likely Phase 3). OpenAI bills a
+  repeated prompt *prefix* at a discount (cached input tokens) once it is ≥ 1,024
+  tokens and identical between calls. Today the order is system prompt → task →
+  dataset context (varies per run) → op list (always the same), so the static op list
+  sits after the variable part and can never be cached. Moving the op list (and other
+  static text) into the system prompt makes the static prefix longer and may cross the
+  1,024-token threshold. Matters for repeats and especially the Phase 3 retry loop,
+  where the same prefix is sent again. Measure: `cached_input_tokens` and $ per call,
+  prompt order as a config/prompt-version switch, same content.

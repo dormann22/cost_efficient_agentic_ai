@@ -100,6 +100,7 @@ class RunLogger:
             "nodes": cfg.pipeline.nodes,
             "context_sections": cfg.context.sections if "context" in cfg.pipeline.nodes else [],
             "context_sample_rows": cfg.context.sample_rows,
+            "context_format": cfg.context.format if "context" in cfg.pipeline.nodes else None,
             "ops_enabled": cfg.ops.enabled if cfg.ops else [],
             "models": {
                 tier: {"name": m.name, "temperature": m.temperature}

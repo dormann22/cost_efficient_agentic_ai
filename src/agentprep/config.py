@@ -4,7 +4,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -139,6 +139,9 @@ class PipelineCfg(BaseModel):
 class ContextCfg(BaseModel):
     sections: list[str] = ["schema", "target", "samples"]
     sample_rows: int = Field(default=5, ge=0)
+    # How the context is serialized into the planner prompt (same content, different
+    # token cost; M2). Default changed json_pretty -> text on 2026-11-28.
+    format: Literal["text", "json_compact", "json_pretty"] = "text"
 
     @field_validator("sections")
     @classmethod

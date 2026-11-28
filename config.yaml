@@ -44,6 +44,9 @@ pipeline:
 context:
   sections: [schema, target, samples]   # any subset
   sample_rows: 5                        # rows sampled from TRAIN only
+  # Serialization in the prompt: text (one line per column + CSV rows, default since
+  # 2026-11-28) | json_compact | json_pretty (indented JSON, the format before that).
+  format: text
 
 planner:
   tier: big
