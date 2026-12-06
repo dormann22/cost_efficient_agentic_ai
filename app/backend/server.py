@@ -161,10 +161,22 @@ def _live_progress(logs_dir: Path, job: Job) -> dict | None:
     }
 
 
+def run_role(plan_source: str | None, fixed_plan: str | None) -> str:
+    """What a run stands for in the comparison: `agent` (LLM planner), `floor` (a fixed
+    plan whose file name contains "floor", e.g. adult_floor_v1.json), `reference` (any
+    other fixed plan = handmade preprocessing) or `other` (no plan was executed)."""
+    if plan_source == "planner":
+        return "agent"
+    if plan_source == "fixed":
+        return "floor" if "floor" in Path(fixed_plan or "").stem.lower() else "reference"
+    return "other"
+
+
 def summarize_run(r: dict) -> dict:
     """One row of the Results table. Tolerates records written by older code versions."""
     cfg = r.get("config") or {}
     nodes = r.get("nodes") or []
+    fixed_plan = _get(cfg, "pipeline.fixed_plan") if r.get("plan_source") == "fixed" else None
     scores = r.get("scores_by_evaluator")
     if scores is None and r.get("scores"):
         scores = {r.get("primary_evaluator", "rf"): r["scores"]}
@@ -183,7 +195,8 @@ def summarize_run(r: dict) -> dict:
         "dataset": r.get("dataset"),
         "nodes": nodes,
         "plan_source": r.get("plan_source"),
-        "fixed_plan": _get(cfg, "pipeline.fixed_plan") if r.get("plan_source") == "fixed" else None,
+        "fixed_plan": fixed_plan,
+        "role": run_role(r.get("plan_source"), fixed_plan),
         "plan_n_steps": r.get("plan_n_steps"),
         "context_sections": r.get("context_sections"),
         "context_format": r.get("context_format"),

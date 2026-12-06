@@ -14,7 +14,7 @@ from agentprep.graph import run_pipeline
 sys.path.insert(0, str(REPO_ROOT))
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.backend.server import create_app, display_command, to_override_args  # noqa: E402
+from app.backend.server import create_app, display_command, run_role, to_override_args  # noqa: E402
 
 
 @pytest.fixture
@@ -56,6 +56,7 @@ def test_runs_list_and_detail_read_the_logs(client, toy_config):
     rows = client.get("/api/runs").json()
     assert rows[0]["run_id"] == record["run_id"] and rows[0]["label"] == "api-test"
     assert set(rows[0]["scores"]) == {"rf", "logreg"}
+    assert rows[0]["role"] == "agent"
 
     detail = client.get(f"/api/runs/{record['run_id']}").json()
     assert [s["op"] for s in detail["plan"]["steps"]] == [s["op"] for s in TOY_PLAN["steps"]]
@@ -79,3 +80,11 @@ def test_job_runs_the_cli_script_and_reports_run_ids(client):
     assert job["status"] == "done", job["lines"]
     assert len(job["run_ids"]) == 1
     assert client.get("/api/runs").json()[0]["run_id"] == job["run_ids"][0]
+
+
+def test_run_role_from_plan_source_and_plan_name():
+    assert run_role("planner", None) == "agent"
+    assert run_role("fixed", "adult_floor_v1.json") == "floor"
+    assert run_role("fixed", "adult_tree_v1.json") == "reference"
+    assert run_role("fixed", "adult_logreg_v1.json") == "reference"
+    assert run_role(None, None) == "other"

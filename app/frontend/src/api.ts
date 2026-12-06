@@ -70,6 +70,8 @@ export interface RunSummary {
   nodes: string[];
   plan_source: "planner" | "fixed" | null;
   fixed_plan: string | null;
+  /** agent = LLM planner, floor / reference = fixed plan (by file name), other = no plan ran. */
+  role: "agent" | "floor" | "reference" | "other";
   plan_n_steps: number;
   context_sections: string[] | null;
   context_format: string | null;

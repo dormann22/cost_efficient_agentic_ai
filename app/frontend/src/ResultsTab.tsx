@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, fmtF1, fmtTime, fmtUsd, runKind, type Options, type RunSummary } from "./api";
-import CostF1Chart, { toPoints } from "./CostF1Chart";
+import CostF1Chart, { toBaselines, toPoints } from "./CostF1Chart";
 import RunDetailPanel from "./RunDetail";
+
+/** The context only matters when a planner reads it; a fixed-plan run may still build
+ *  one (the node is on by default), but nothing consumes it. */
+function contextCell(r: RunSummary): string {
+  if (!r.nodes.includes("planner")) return "n/a (no planner)";
+  if (!r.nodes.includes("context")) return "none";
+  return `${(r.context_sections ?? []).join("+")}${r.context_format ? `, ${r.context_format}` : ""}`;
+}
 
 export default function ResultsTab({ options, version, openRunId, onOpenRun }: {
   options: Options;
@@ -25,15 +33,16 @@ export default function ResultsTab({ options, version, openRunId, onOpenRun }: {
     return runs.filter((r) =>
       (status === "all" || r.status === status) &&
       (!cleanOnly || r.git_dirty === false) &&
-      (!q || [r.label, r.run_id, runKind(r), r.context_format].some((s) => s?.toLowerCase().includes(q))),
+      (!q || [r.label, r.run_id, r.role, runKind(r), r.context_format].some((s) => s?.toLowerCase().includes(q))),
     );
   }, [runs, query, status, cleanOnly]);
   const points = useMemo(() => toPoints(filtered, evaluator, perLabel), [filtered, evaluator, perLabel]);
+  const baselines = useMemo(() => toBaselines(filtered, evaluator), [filtered, evaluator]);
 
   return (
     <div className="results">
       <div className="filters">
-        <input type="search" placeholder="Filter: label, run id, model, plan, format" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input type="search" placeholder="Filter: label, run id, role, model, plan, format" value={query} onChange={(e) => setQuery(e.target.value)} />
         <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Status">
           <option value="all">all statuses</option>
           <option value="ok">ok</option>
@@ -56,7 +65,7 @@ export default function ResultsTab({ options, version, openRunId, onOpenRun }: {
 
       <div className="card">
         <h2>Cost vs quality</h2>
-        <CostF1Chart points={points} evaluator={evaluator} perLabel={perLabel} onPick={onOpenRun} />
+        <CostF1Chart points={points} baselines={baselines} evaluator={evaluator} perLabel={perLabel} onPick={onOpenRun} />
       </div>
 
       <div className="card table-card">
@@ -65,7 +74,7 @@ export default function ResultsTab({ options, version, openRunId, onOpenRun }: {
           <table>
             <thead>
               <tr>
-                <th>started</th><th>label</th><th>plan from</th><th>context</th>
+                <th>started</th><th>label</th><th>role</th><th>plan from</th><th>context</th>
                 {options.evaluators.map((ev) => <th key={ev.name} className="num">F1 {ev.name}</th>)}
                 <th className="num">tokens in / out</th><th className="num">cost</th><th className="num">steps</th>
                 <th>tree</th><th>status</th>
@@ -77,8 +86,9 @@ export default function ResultsTab({ options, version, openRunId, onOpenRun }: {
                   onKeyDown={(e) => e.key === "Enter" && onOpenRun(r.run_id)}>
                   <td className="nowrap">{fmtTime(r.started_at)}</td>
                   <td>{r.label ?? <span className="muted">–</span>}</td>
+                  <td><span className={`role ${r.role}`}>{r.role}</span></td>
                   <td>{runKind(r)}</td>
-                  <td className="muted">{r.nodes.includes("context") ? `${(r.context_sections ?? []).join("+")}${r.context_format ? `, ${r.context_format}` : ""}` : "none"}</td>
+                  <td className="muted">{contextCell(r)}</td>
                   {options.evaluators.map((ev) => {
                     const s = r.scores[ev.name];
                     return (

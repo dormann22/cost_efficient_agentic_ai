@@ -1,4 +1,4 @@
-import { CartesianGrid, LabelList, Legend, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
+import { CartesianGrid, LabelList, Legend, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 import { fmtF1, fmtUsd, runKind, type RunSummary } from "./api";
 
 export interface Point {
@@ -42,6 +42,29 @@ export function toPoints(runs: RunSummary[], evaluator: string, perLabel: boolea
       cost: rs.reduce((a, r) => a + (r.totals.cost_usd ?? 0), 0) / rs.length });
   }
   return out;
+}
+
+/** A no-LLM comparison level: mean F1 of one floor or reference plan over the filtered runs. */
+export interface Baseline {
+  role: "floor" | "reference";
+  plan: string;
+  f1: number;
+  n: number;
+}
+
+/** One horizontal line per floor / reference plan, so the agent's points read as
+ *  "where between floor and reference". Follows the table filters like the points do. */
+export function toBaselines(runs: RunSummary[], evaluator: string): Baseline[] {
+  const groups = new Map<string, { role: Baseline["role"]; f1s: number[] }>();
+  for (const r of runs) {
+    if (r.status !== "ok" || !r.scores[evaluator] || (r.role !== "floor" && r.role !== "reference")) continue;
+    const plan = (r.fixed_plan ?? "?").replace(/\.json$/, "");
+    const g = groups.get(plan) ?? { role: r.role, f1s: [] };
+    g.f1s.push(r.scores[evaluator].f1);
+    groups.set(plan, g);
+  }
+  return [...groups].map(([plan, g]) => ({ role: g.role, plan, n: g.f1s.length,
+    f1: g.f1s.reduce((a, b) => a + b, 0) / g.f1s.length })).sort((a, b) => a.f1 - b.f1);
 }
 
 /** Direct labels that would overlap an already placed one are skipped (the tooltip
@@ -92,8 +115,9 @@ function TooltipBody({ active, payload }: { active?: boolean; payload?: { payloa
   );
 }
 
-export default function CostF1Chart({ points, evaluator, perLabel, onPick }: {
+export default function CostF1Chart({ points, baselines, evaluator, perLabel, onPick }: {
   points: Record<string, Point[]>;
+  baselines: Baseline[];
   evaluator: string;
   perLabel: boolean;
   onPick: (runId: string) => void;
@@ -101,7 +125,7 @@ export default function CostF1Chart({ points, evaluator, perLabel, onPick }: {
   const all = [...points.llm, ...points.fixed];
   if (all.length === 0) return <p className="muted">No successful runs with {evaluator} scores match the filters.</p>;
   const placed: Placed = new Map();
-  const ticks = f1Ticks(all.map((p) => p.f1));
+  const ticks = f1Ticks([...all.map((p) => p.f1), ...baselines.map((b) => b.f1)]);
   const decimals = ticks.length > 1 && ticks[1] - ticks[0] < 0.01 ? 3 : 2;
   return (
     <div className="chart" role="img" aria-label={`Cost versus ${evaluator} F1 per ${perLabel ? "label" : "run"}; same data in the table below`}>
@@ -118,6 +142,13 @@ export default function CostF1Chart({ points, evaluator, perLabel, onPick }: {
           <Tooltip content={<TooltipBody />} cursor={{ stroke: "var(--axis)", strokeDasharray: "3 3" }} />
           <Legend verticalAlign="top" align="left" height={28} wrapperStyle={{ fontSize: 13 }}
             formatter={(value: string) => <span style={{ color: "var(--text-primary)" }}>{value}</span>} />
+          {baselines.map((b, i) => (
+            // Labels alternate above / below the line so two close levels stay readable.
+            <ReferenceLine key={b.plan} y={b.f1} stroke={b.role === "floor" ? "var(--axis)" : "var(--text-secondary)"}
+              strokeDasharray={b.role === "floor" ? "2 4" : "6 3"} strokeWidth={1.5} ifOverflow="extendDomain"
+              label={{ value: `${b.role === "floor" ? "floor" : "ref"} ${b.plan} ${fmtF1(b.f1)}${b.n > 1 ? ` (n=${b.n})` : ""}`,
+                position: i % 2 === 0 ? "insideBottomRight" : "insideTopRight", fill: "var(--text-secondary)", fontSize: 11 }} />
+          ))}
           {GROUPS.map((g) => (
             <Scatter key={g.key} name={g.name} data={points[g.key]} fill={g.fill} shape={g.shape}
               stroke="var(--surface-1)" strokeWidth={2} isAnimationActive={false}

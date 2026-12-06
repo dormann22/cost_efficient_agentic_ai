@@ -183,3 +183,5 @@ table.plan tbody tr { cursor: default; }
   main { padding: 16px; }
   input[type="search"] { min-width: 0; width: 100%; }
 }
+.role { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); white-space: nowrap; }
+.role.agent { color: var(--series-1); font-weight: 500; }
