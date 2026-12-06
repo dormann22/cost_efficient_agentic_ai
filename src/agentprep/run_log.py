@@ -24,8 +24,9 @@ def _git(*args: str) -> str | None:
 def git_state(ignore: list[Path] | None = None) -> dict[str, Any]:
     """Commit + dirty flag. A dirty tree means the run can't be reproduced from the hash alone.
 
-    `ignore` paths (the logs dir) don't count: run logs are versioned in git, so every
-    run's own output would otherwise mark the tree dirty. Only code/config/data changes do.
+    `ignore` paths (the logs dir) don't count: a run's own output must never mark the tree
+    dirty (logs are gitignored now, this keeps the check safe either way). Only
+    code/config/data changes do.
     """
     commit = _git("rev-parse", "HEAD")
     excludes = []
@@ -120,6 +121,7 @@ class RunLogger:
             },
             "plan_source": final_state.get("plan_source"),
             "plan_n_steps": len((final_state.get("plan") or {}).get("steps", [])),
+            "plan": final_state.get("plan"),  # the plan that actually ran (planner or fixed file)
             "status": "failed" if final_state.get("error") else "ok",
             "error": final_state.get("error"),
             "failed_node": final_state.get("failed_node"),

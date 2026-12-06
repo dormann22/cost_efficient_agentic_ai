@@ -18,12 +18,9 @@ data/raw/*
 data/processed/*
 !**/.gitkeep
 
-# Logs: run records (runs.jsonl, run.json, calls.jsonl, events.jsonl) are versioned.
-# Excluded: processed data (large, and dataset rows must not reach git — private dataset),
-# the LangGraph checkpoint DB (binary, rewritten every run), and the token demo's fake ledger.
-logs/**/*.parquet
-logs/*.sqlite
-logs/token_usage.csv
+# Logs: not versioned (since 2026-12-06) — run records stay local only; keep the folder via .gitkeep.
+logs/*
+!logs/.gitkeep
 # Local context files for Claude (not versioned)
 context/
 
