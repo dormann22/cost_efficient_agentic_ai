@@ -119,21 +119,34 @@ otherwise the numbers can't be reproduced.
   measured separately from the profiler (content change) so the two aren't conflated.
 
 ### M3 — Profiler-lite: `stats` context section (metadata instead of rows)
-- **Status:** pending
+- **Status:** ready — branch `profiler-stats` (uncommitted when written; fill in the commit the runs report)
 - **Added:** 2026-12-06 — **Roadmap:** Demo D1 (pulls part of Phase 2 item 16 forward)
-- **What changes:** new switchable context section `stats` with train-only column
-  statistics (missing % incl. sentinels, cardinality, numeric min/max/mean/std, top
-  categorical values, skew, target balance).
+- **What changes:** new switchable context section `stats`, train rows only, no raw
+  rows: per column missing % and sentinel tokens (`?`, empty, `NA`, `null`, `unknown`, …,
+  compared after stripping like `replace_missing_sentinel`), cardinality, numeric
+  range / mean / std / skew, text columns' top 5 values + stray-whitespace flag +
+  numeric-like share; target class balance. Text format: one line per column, merged
+  with the dtype when `schema` is on; zero missing shares are left out.
 - **Measure:** F1 (rf + logreg), planner input tokens, $ per run, latency, plan
-  failure rate.
-- **Compare against:** M1-full (schema + target + 5 samples), M1-schema-only; the
-  naive code-gen baseline (M5).
-- **Configurations:** `M3-stats` (schema + target + stats), `M3-stats-samples`
-  (schema + target + stats + samples).
-- **How to run:** (once built) `--set "context.sections=[schema,target,stats]"`
-- **Repeats:** 5
+  failure rate, plan size.
+- **Compare against:** M1-full (schema + target + 5 samples), M1-schema-only, M5
+  (pure LLM with raw rows), floor and references.
+- **Configurations:** `M3-stats` (schema + target + stats, no rows), `M3-stats-samples`
+  (schema + target + stats + 5 samples).
+- **How to run** (PowerShell quoting):
+  ```powershell
+  python scripts/run_linear.py --repeats 5 --label M3-stats --set "context.sections=[schema,target,stats]"
+  python scripts/run_linear.py --repeats 5 --label M3-stats-samples --set "context.sections=[schema,target,stats,samples]"
+  ```
+- **Repeats:** 5. Expected spend ≈ $0.008 per run → < $0.10 total.
 - **Commit:** —
 - **Results:** —
+- **Notes:** Adult stats context = 832 tokens (text). Smoke 2026-12-07 (dirty tree,
+  `M3-stats` config): rf 0.7079 / logreg 0.6595, 1,468 in / 407 out tokens, $0.0077,
+  7-step plan (drops fnlwgt + education, sentinel → impute, one-hot, log, scale).
+  ⚠ On Adult the stats context costs *more* than 5 sample rows (1,468 vs 1,107 planner
+  input tokens): metadata cost scales with columns (+ top values), sample cost with
+  rows × columns — the saving is against large raw samples (M5), not against 5 rows.
 
 ### M4 — Feature-engineering ops (path A)
 - **Status:** pending

@@ -182,3 +182,44 @@ def test_run_logs_do_not_mark_the_tree_dirty():
     plain = git_state()["git_dirty"]
     # ignoring can only make the tree cleaner, never dirtier
     assert not (with_logs_ignored and not plain)
+
+
+def test_stats_section_is_metadata_only_and_train_only(toy_config):
+    from agentprep.nodes.context import build_context
+
+    config = _with(toy_config, context=toy_config.context.model_copy(update={"sections": ["stats"]}))
+    ctx = RunContext.create(config)
+    context = context_node({}, ctx)["context"]
+    assert set(context) == {"n_train_rows", "stats"}  # no schema, no sample rows
+
+    cols = context["stats"]["columns"]
+    assert "label" not in cols  # the target is summarized as its class balance only
+    assert cols["age"]["missing_pct"] > 0 and {"min", "max", "mean", "std", "skew"} <= set(cols["age"])
+    assert cols["color"]["sentinels"] == {"?": pytest.approx(cols["color"]["top"]["?"])}
+    assert cols["color"]["whitespace"] is True and "min" not in cols["color"]
+    assert sum(context["stats"]["target_balance"].values()) == pytest.approx(100, abs=0.2)
+
+    # Train rows only: stats change when computed on all rows instead.
+    df, split = ctx.raw_data(), ctx.split()
+    everything = build_context(df, list(df.index), config.active_dataset(), config.context, 42)
+    assert everything["n_train_rows"] == len(df) != context["n_train_rows"] == len(split.train_index)
+
+
+def test_stats_text_format_merges_dtype_and_statistics(toy_config):
+    config = _with(toy_config, context=toy_config.context.model_copy(update={"sections": ["schema", "target", "stats"]}))
+    text = format_context(context_node({}, RunContext.create(config))["context"], "text")
+
+    assert "columns (name: dtype | statistics):" in text
+    assert "balance 'no'" in text or "balance 'yes'" in text
+    color = next(line for line in text.splitlines() if line.strip().startswith("color:"))
+    assert "sentinel '?'" in color and "stray whitespace" in color and "top " in color
+    id_line = next(line for line in text.splitlines() if line.strip().startswith("id:"))
+    assert "missing" not in id_line and "unique 60, range 0.." in id_line  # 60 train rows of 80
+
+
+def test_numbers_stored_as_text_are_flagged():
+    import pandas as pd
+    from agentprep.nodes.context import column_stats
+
+    st = column_stats(pd.Series(["1.5", "2", " ", "3.25"] * 5))
+    assert st["numeric_like_pct"] == 75.0 and st["sentinels"] == {"": 25.0}
