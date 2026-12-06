@@ -118,6 +118,25 @@ otherwise the numbers can't be reproduced.
   prompt 1,456 tokens, so ≈ −37 % planner input. Pure serialization effect — must be
   measured separately from the profiler (content change) so the two aren't conflated.
 
+### M4 — Feature-engineering ops (path A)
+- **Status:** pending
+- **Added:** 2026-11-30 — **Roadmap:** Phase 1c, items 15a–15c (after M1)
+- **What changes:** new declarative, train-fitted feature ops in the op library
+  (proposed: `combine`, `indicator`, `frequency_encode`, `group_stat`, `rare_group`);
+  the planner can create features, still as strict JSON. Off by default.
+- **Measure:** F1 (rf + logreg), plan size, planner input tokens (longer op list) and
+  output/reasoning tokens, $ per run, executor failure rate (new ops = new ways to fail).
+- **Compare against:** M1-full (same agent, default ops); handmade FE references
+  (`adult_tree_fe_v1`, `adult_logreg_fe_v1`) vs the M1 references.
+- **Configurations:** `M4-fe` (default ops + FE ops), `M4-ref-tree-fe`,
+  `M4-ref-logreg-fe`; M1-full is the "without" arm.
+- **How to run:** (once the ops exist) `--set "ops.enabled=[...default..., combine, indicator, ...]"`
+- **Repeats:** 5 (1 for the fixed reference plans)
+- **Commit:** —
+- **Results:** —
+- **Notes:** expected effect on Adult is small for rf (trees learn interactions),
+  possibly larger for logreg; the real test is a dirtier / private dataset.
+
 ## Ideas backlog
 
 Cost-saving or measurable-technique ideas noted while working — not yet planned as a
