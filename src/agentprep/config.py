@@ -34,6 +34,19 @@ class DatasetCfg(BaseModel):
     source_url: str = ""
     # Generic CSV under paths.data_raw; datasets with a dedicated loader leave it unset.
     file: str | None = None
+    # Comparison levels for results (files under paths.plans): the floor plan, and per
+    # evaluator the handmade reference that fits that model family (rf <-> tree plan,
+    # logreg <-> plan with scaling). Display only; runs are unaffected.
+    floor_plan: str | None = None
+    reference_plans: dict[str, str] = {}
+
+    @field_validator("reference_plans")
+    @classmethod
+    def _known_evaluators(cls, v: dict[str, str]) -> dict[str, str]:
+        unknown = set(v) - set(EVALUATOR_NAMES)
+        if unknown:
+            raise ValueError(f"reference_plans for unknown evaluator(s) {sorted(unknown)}")
+        return v
 
     @field_validator("task")
     @classmethod

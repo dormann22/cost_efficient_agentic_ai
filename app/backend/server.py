@@ -265,7 +265,8 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG_PATH, base_overrides: li
             except FileNotFoundError:
                 has_split = False
             datasets.append({"name": name, "task": ds.task, "target_column": ds.target_column,
-                             "has_frozen_split": has_split})
+                             "has_frozen_split": has_split, "floor_plan": ds.floor_plan,
+                             "reference_plans": ds.reference_plans})
         snapshot = cfg.model_dump(mode="json")
         return {
             "datasets": datasets,

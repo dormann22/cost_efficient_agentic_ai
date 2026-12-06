@@ -3,7 +3,11 @@
 export type Overrides = Record<string, unknown>;
 
 export interface Options {
-  datasets: { name: string; task: string; target_column: string; has_frozen_split: boolean }[];
+  datasets: {
+    name: string; task: string; target_column: string; has_frozen_split: boolean;
+    /** Results lines: the floor plan and, per evaluator, the matching handmade reference. */
+    floor_plan: string | null; reference_plans: Record<string, string>;
+  }[];
   plans: string[];
   ops: { name: string; description: string }[];
   evaluators: { name: string; version: string }[];

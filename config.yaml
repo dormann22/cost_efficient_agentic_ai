@@ -19,6 +19,11 @@ data:
       positive_class: ">50K"
       test_size: 0.2
       source_url: ""
+      # Results UI lines: floor + the reference matching each evaluator's model family.
+      floor_plan: adult_floor_v1.json
+      reference_plans:
+        rf: adult_tree_v1.json
+        logreg: adult_logreg_v1.json
 
 models:
   # Switched from gpt-4o / gpt-4o-mini on 2026-11-28 (before any M1 measurement).
