@@ -40,7 +40,7 @@ otherwise the numbers can't be reproduced.
 - **Measure:** F1 for both evaluators (+ logreg `converged`), tokens (in / cached / out), $ per run, latency per node, plan parse
   success rate (`failed_node == "planner"`), executor/evaluator failure rate, plan size
   (`plan_n_steps`), F1 / precision / recall.
-- **Compare against:** base LLM (`baseline/`, after update), floor (`M1-floor`, runs
+- **Compare against:** base LLM (M5, the `llm_baseline` node), floor (`M1-floor`, runs
   `plans/adult_floor_v1.json`), handmade references (`M1-ref-tree` runs
   `plans/adult_tree_v1.json`, `M1-ref-logreg` runs `plans/adult_logreg_v1.json`). Scored by `rf-v1` (primary) and `logreg-v1`
   (secondary, preprocessing-sensitive): report both.
@@ -184,7 +184,8 @@ otherwise the numbers can't be reproduced.
 - **Notes:** smoke 2026-12-06 (dirty tree, 100 rows): rf 0.6965 / logreg 0.6413 (not
   converged), 4,609 in / 487 out tokens, $0.0164. 5000 rows ≈ 214k input tokens, below
   the 272k long-context price tier. Executes LLM-written code locally (subprocess, not a
-  sandbox). The old `baseline/naive_agent` is superseded by this node.
+  sandbox). Replaces the old `baseline/` folder (Titanic-sample naive baselines),
+  deleted 2026-12-07.
 
 ## Ideas backlog
 
