@@ -118,6 +118,23 @@ otherwise the numbers can't be reproduced.
   prompt 1,456 tokens, so ≈ −37 % planner input. Pure serialization effect — must be
   measured separately from the profiler (content change) so the two aren't conflated.
 
+### M3 — Profiler-lite: `stats` context section (metadata instead of rows)
+- **Status:** pending
+- **Added:** 2026-12-06 — **Roadmap:** Demo D1 (pulls part of Phase 2 item 16 forward)
+- **What changes:** new switchable context section `stats` with train-only column
+  statistics (missing % incl. sentinels, cardinality, numeric min/max/mean/std, top
+  categorical values, skew, target balance).
+- **Measure:** F1 (rf + logreg), planner input tokens, $ per run, latency, plan
+  failure rate.
+- **Compare against:** M1-full (schema + target + 5 samples), M1-schema-only; the
+  naive code-gen baseline (M5).
+- **Configurations:** `M3-stats` (schema + target + stats), `M3-stats-samples`
+  (schema + target + stats + samples).
+- **How to run:** (once built) `--set "context.sections=[schema,target,stats]"`
+- **Repeats:** 5
+- **Commit:** —
+- **Results:** —
+
 ### M4 — Feature-engineering ops (path A)
 - **Status:** pending
 - **Added:** 2026-11-30 — **Roadmap:** Phase 1c, items 15a–15c (after M1)
@@ -136,6 +153,38 @@ otherwise the numbers can't be reproduced.
 - **Results:** —
 - **Notes:** expected effect on Adult is small for rf (trees learn interactions),
   possibly larger for logreg; the real test is a dirtier / private dataset.
+
+### M5 — Pure-LLM code-gen baseline (base LLM), row-count sweep
+- **Status:** ready — branch `demo` (uncommitted when written; fill in the commit the runs report)
+- **Added:** 2026-12-06 — **Roadmap:** Demo D2 / Phase 1b item 13
+- **What changes:** graph node `llm_baseline`: k raw train rows in the prompt (context
+  node restricted to `sections=[samples]`, nothing else), the model writes pandas
+  `fit(train)` / `transform(df)` code (prompts `llm_baseline_{system,user}_v1.md`), a
+  subprocess harness runs it (`fit` on train rows only — no leakage by construction —
+  `transform` on all rows, timeout, API keys scrubbed from the env), the shared
+  evaluators score it. Same logging as the agent; role `llm_baseline` in the UI, the
+  generated code is in `run.json` (`generated_code`) and `logs/runs/<id>/llm_baseline/`.
+- **Measure:** F1 (rf + logreg), input / output tokens, $, latency, code failure rate
+  (`failed_node == "llm_baseline"`: exceptions, dropped rows, changed target; non-numeric
+  / NaN output fails at the evaluator).
+- **Compare against:** M1-full, M1-schema-only, M3-stats, floor and references.
+- **Configurations:** `M5-llm-baseline-100`, `M5-llm-baseline-1000`, `M5-llm-baseline-5000`
+  (raw rows in the prompt).
+- **How to run** (PowerShell quoting):
+  ```powershell
+  python scripts/run_linear.py --repeats 5 --label M5-llm-baseline-100 --set "pipeline.nodes=[context,llm_baseline,evaluator]" --set "context.sections=[samples]" --set "context.sample_rows=100"
+  python scripts/run_linear.py --repeats 5 --label M5-llm-baseline-1000 --set "pipeline.nodes=[context,llm_baseline,evaluator]" --set "context.sections=[samples]" --set "context.sample_rows=1000"
+  python scripts/run_linear.py --repeats 5 --label M5-llm-baseline-5000 --set "pipeline.nodes=[context,llm_baseline,evaluator]" --set "context.sections=[samples]" --set "context.sample_rows=5000"
+  ```
+  Or in the UI: Run tab → "Pure LLM baseline", set sample rows.
+- **Repeats:** 5. Expected spend (cache-free): ≈ $0.016 / ~$0.1 / ≈ $0.43 per run
+  (100 / 1000 / 5000 rows; ≈ 43 input tokens per Adult row) → ≈ $3 total.
+- **Commit:** —
+- **Results:** —
+- **Notes:** smoke 2026-12-06 (dirty tree, 100 rows): rf 0.6965 / logreg 0.6413 (not
+  converged), 4,609 in / 487 out tokens, $0.0164. 5000 rows ≈ 214k input tokens, below
+  the 272k long-context price tier. Executes LLM-written code locally (subprocess, not a
+  sandbox). The old `baseline/naive_agent` is superseded by this node.
 
 ## Ideas backlog
 

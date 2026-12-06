@@ -39,7 +39,10 @@ export default function RunTab({
   const set = (key: string, value: unknown) => setValues((v) => ({ ...v, [key]: value }));
   const nodes = values["pipeline.nodes"] as string[];
   const has = (n: string) => nodes.includes(n);
-  const tier = values["planner.tier"] as string;
+  const baselineMode = has("llm_baseline");
+  const tierKey = baselineMode ? "llm_baseline.tier" : "planner.tier";
+  const tier = values[tierKey] as string;
+  const agentNodes = options.node_order.filter((n) => n !== "llm_baseline");
   const sections = values["context.sections"] as string[];
   const evaluators = values["evaluation.evaluators"] as string[];
   const opsEnabled = values["ops.enabled"] as string[];
@@ -86,7 +89,7 @@ export default function RunTab({
 
   const warnings: string[] = [];
   if (options.git.git_dirty) warnings.push("Uncommitted code/config changes: these runs are smoke tests, not valid measurements.");
-  if (!has("executor") && has("evaluator")) warnings.push("Without the executor the evaluator scores the raw data (fails on Adult).");
+  if (!has("executor") && !baselineMode && has("evaluator")) warnings.push("Without the executor the evaluator scores the raw data (fails on Adult).");
   if (!has("planner") && has("executor") && !values["pipeline.fixed_plan"]) warnings.push("No planner and no fixed plan selected.");
   if (estimate && estimate.cost_per_run_usd > options.budget_usd_per_run)
     warnings.push(`Estimated cost per run exceeds the budget ($${options.budget_usd_per_run}); calls will be refused.`);
@@ -107,6 +110,15 @@ export default function RunTab({
       setStartError((e as Error).message);
     }
   };
+
+  // The pure-LLM baseline runs only as context(samples) -> llm_baseline -> evaluator
+  // (enforced by the config validator); the mode switch sets exactly that.
+  const setMode = (baseline: boolean) =>
+    setValues((v) => baseline
+      ? { ...v, "pipeline.nodes": ["context", "llm_baseline", "evaluator"], "context.sections": ["samples"],
+          "context.sample_rows": Math.max(100, v["context.sample_rows"] as number) }
+      : { ...v, "pipeline.nodes": options.defaults["pipeline.nodes"], "context.sections": options.defaults["context.sections"],
+          "context.sample_rows": options.defaults["context.sample_rows"] });
 
   const reset = () => {
     setValues({ ...options.defaults });
@@ -133,17 +145,28 @@ export default function RunTab({
 
         <section>
           <h2>Pipeline</h2>
+          <div className="segmented" role="group" aria-label="What runs">
+            <button type="button" className={!baselineMode ? "active" : ""} onClick={() => setMode(false)}>Agent</button>
+            <button type="button" className={baselineMode ? "active" : ""} onClick={() => setMode(true)}>Pure LLM baseline</button>
+          </div>
+          {baselineMode ? (
+            <p className="muted">
+              context (raw sample rows only) → llm_baseline (the model writes pandas code; run with fit on train rows,
+              transform on all rows) → evaluator. No schema, statistics, op library or plan.
+            </p>
+          ) : (
           <div className="chips" role="group" aria-label="Nodes">
-            {options.node_order.map((n, i) => (
+            {agentNodes.map((n, i) => (
               <span key={n} className="node-chip-wrap">
                 {i > 0 && <span className="arrow" aria-hidden>→</span>}
                 <label className={`chip ${has(n) ? "on" : ""}`}>
-                  <input type="checkbox" checked={has(n)} onChange={() => set("pipeline.nodes", toggle(nodes, n, options.node_order))} />
+                  <input type="checkbox" checked={has(n)} onChange={() => set("pipeline.nodes", toggle(nodes, n, agentNodes))} />
                   {n}
                 </label>
               </span>
             ))}
           </div>
+          )}
           {!has("planner") && has("executor") && (
             <label className="field">
               <span>Fixed plan (runs instead of the planner)</span>
@@ -159,20 +182,20 @@ export default function RunTab({
 
         {has("context") && (
           <section>
-            <h2>Context shown to the planner</h2>
-            <div className="chips">
+            <h2>Context shown to the {baselineMode ? "model" : "planner"}</h2>
+            {!baselineMode && <div className="chips">
               {options.context_sections.map((s) => (
                 <label key={s} className={`chip ${sections.includes(s) ? "on" : ""}`}>
                   <input type="checkbox" checked={sections.includes(s)} onChange={() => set("context.sections", toggle(sections, s, options.context_sections))} />
                   {s}
                 </label>
               ))}
-            </div>
+            </div>}
             <div className="row">
               {sections.includes("samples") && (
                 <label className="field small">
                   <span>Sample rows (train only)</span>
-                  <input type="number" min={0} max={200} value={values["context.sample_rows"] as number}
+                  <input type="number" min={0} max={20000} value={values["context.sample_rows"] as number}
                     onChange={(e) => set("context.sample_rows", Math.max(0, Number(e.target.value)))} />
                 </label>
               )}
@@ -186,13 +209,13 @@ export default function RunTab({
           </section>
         )}
 
-        {has("planner") && (
+        {(has("planner") || baselineMode) && (
           <section>
-            <h2>Planner model</h2>
+            <h2>{baselineMode ? "Baseline model" : "Planner model"}</h2>
             <div className="row">
               <label className="field small">
                 <span>Tier</span>
-                <select value={tier} onChange={(e) => set("planner.tier", e.target.value)}>
+                <select value={tier} onChange={(e) => set(tierKey, e.target.value)}>
                   {options.tiers.map((t) => <option key={t}>{t}</option>)}
                 </select>
               </label>

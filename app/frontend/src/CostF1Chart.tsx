@@ -11,17 +11,20 @@ export interface Point {
   runId?: string;
 }
 
-// Categorical slots 1–2 of the validated reference palette (see dataviz palette),
-// themed via CSS custom properties. Shape is the secondary encoding (circle vs square).
+// Categorical slots 1–3 of the validated reference palette (see dataviz palette; the
+// first three pass all-pairs CVD checks in both modes), themed via CSS custom
+// properties. Shape is the secondary encoding (circle / triangle / square).
 const GROUPS = [
-  { key: "llm", name: "LLM planner", fill: "var(--series-1)", shape: "circle" as const },
+  { key: "llm", name: "Agent (LLM planner)", fill: "var(--series-1)", shape: "circle" as const },
+  { key: "baseline", name: "Pure LLM (code-gen, raw rows)", fill: "var(--series-3)", shape: "triangle" as const },
   { key: "fixed", name: "Fixed plan (no LLM)", fill: "var(--series-2)", shape: "square" as const },
 ];
 
 export function toPoints(runs: RunSummary[], evaluator: string, perLabel: boolean): Record<string, Point[]> {
   const scored = runs.filter((r) => r.status === "ok" && r.scores[evaluator]);
-  const groupOf = (r: RunSummary) => (r.plan_source === "planner" ? "llm" : "fixed");
-  const out: Record<string, Point[]> = { llm: [], fixed: [] };
+  const groupOf = (r: RunSummary) =>
+    r.role === "llm_baseline" ? "baseline" : r.plan_source === "planner" ? "llm" : "fixed";
+  const out: Record<string, Point[]> = { llm: [], baseline: [], fixed: [] };
   if (!perLabel) {
     for (const r of scored)
       out[groupOf(r)].push({ name: r.label ?? r.run_id, kind: runKind(r), cost: r.totals.cost_usd ?? 0,
@@ -122,7 +125,7 @@ export default function CostF1Chart({ points, baselines, evaluator, perLabel, on
   perLabel: boolean;
   onPick: (runId: string) => void;
 }) {
-  const all = [...points.llm, ...points.fixed];
+  const all = GROUPS.flatMap((g) => points[g.key] ?? []);
   if (all.length === 0) return <p className="muted">No successful runs with {evaluator} scores match the filters.</p>;
   const placed: Placed = new Map();
   const ticks = f1Ticks([...all.map((p) => p.f1), ...baselines.map((b) => b.f1)]);

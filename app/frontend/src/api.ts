@@ -68,13 +68,16 @@ export interface RunSummary {
   error: string | null;
   dataset: string;
   nodes: string[];
-  plan_source: "planner" | "fixed" | null;
+  plan_source: "planner" | "fixed" | "llm_baseline" | null;
   fixed_plan: string | null;
-  /** agent = LLM planner, floor / reference = fixed plan (by file name), other = no plan ran. */
-  role: "agent" | "floor" | "reference" | "other";
+  /** agent = LLM planner, llm_baseline = pure-LLM code-gen baseline, floor / reference =
+   *  fixed plan (by file name), other = nothing ran. */
+  role: "agent" | "llm_baseline" | "floor" | "reference" | "other";
   plan_n_steps: number;
   context_sections: string[] | null;
   context_format: string | null;
+  context_sample_rows: number | null;
+  /** Model that wrote the plan (planner) or the code (llm_baseline). */
   planner_model: string | null;
   reasoning_effort: string | null;
   primary_evaluator: string;
@@ -120,6 +123,7 @@ export interface RunDetail {
   record: Record<string, unknown>;
   plan: { steps: PlanStep[] } | null;
   plan_origin: string | null;
+  generated_code: string | null;
   calls: Call[];
   events: RunEvent[];
 }
@@ -163,9 +167,11 @@ export const fmtF1 = (v: number | null | undefined) => (v == null ? "–" : v.to
 export const fmtTime = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-/** What produced the plan: the planner model, or the fixed plan file. */
+/** What produced the preprocessing: the planner model, the baseline's code, or the fixed plan file. */
 export const runKind = (r: RunSummary) =>
-  r.plan_source === "planner"
+  r.role === "llm_baseline"
+    ? `${r.planner_model ?? "LLM"} code-gen, ${r.context_sample_rows ?? "?"} raw rows`
+    : r.plan_source === "planner"
     ? `${r.planner_model ?? "planner"}${r.reasoning_effort ? ` (${r.reasoning_effort})` : ""}`
     : r.fixed_plan
       ? `fixed: ${r.fixed_plan.replace(/\.json$/, "")}`

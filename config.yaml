@@ -58,6 +58,16 @@ planner:
   system_prompt: planner_system_v1.md   # under paths.prompts
   user_prompt: planner_user_v1.md
 
+# Pure-LLM baseline ("base LLM" comparison point, decided 2026-12-06): k raw train rows
+# in the prompt (context.sample_rows), the model writes pandas fit/transform code, a
+# subprocess harness runs it (fit on train rows only), the shared evaluator scores it.
+# Runs only as: pipeline.nodes=[context,llm_baseline,evaluator], context.sections=[samples]
+llm_baseline:
+  tier: big
+  system_prompt: llm_baseline_system_v1.md
+  user_prompt: llm_baseline_user_v1.md
+  timeout_s: 300
+
 # Ops the executor accepts and the planner is told about.
 ops:
   enabled:
