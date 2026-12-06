@@ -48,7 +48,7 @@ export default function RunDetailPanel({ runId, onClose }: { runId: string; onCl
             </div>
 
             <dl className="facts">
-              <dt>Plan from</dt><dd>{runKind(s)}</dd>
+              <dt>{s.role === "llm_baseline" ? "Code from" : "Plan from"}</dt><dd>{runKind(s)}</dd>
               <dt>Nodes</dt><dd>{s.nodes.join(" → ")}</dd>
               <dt>Context</dt><dd>{s.nodes.includes("context") ? `${(s.context_sections ?? []).join(", ")}${s.context_format ? ` (${s.context_format})` : ""}` : "none"}</dd>
               <dt>Tokens</dt>
@@ -60,6 +60,12 @@ export default function RunDetailPanel({ runId, onClose }: { runId: string; onCl
               <dd>{Object.entries(latencies).map(([n, t]) => `${n} ${t.toFixed(2)}s`).join(" · ") || "–"}</dd>
             </dl>
 
+            {detail.generated_code != null ? (
+              <>
+                <h3>Generated code <span className="muted small-text">(run in the harness: fit on train rows, transform on all rows)</span></h3>
+                <pre className="log code">{detail.generated_code}</pre>
+              </>
+            ) : <>
             <h3>Plan {detail.plan_origin && <span className="muted small-text">({detail.plan_origin})</span>}</h3>
             {detail.plan ? (
               <div className="table-scroll">
@@ -79,12 +85,13 @@ export default function RunDetailPanel({ runId, onClose }: { runId: string; onCl
                 </table>
               </div>
             ) : <p className="muted">No plan recorded.</p>}
+            </>}
 
             {detail.calls.map((c, i) => (
               <div key={i} className="call">
                 <h3>LLM call {i + 1}: {c.node} · {c.model_id_returned ?? c.model} · {c.latency_s.toFixed(1)}s · {fmtUsd(c.cost_usd)}</h3>
                 <details><summary>system prompt</summary><pre className="log">{c.prompt.system}</pre></details>
-                <details open><summary>user prompt (what the planner saw)</summary><pre className="log">{c.prompt.user}</pre></details>
+                <details open><summary>user prompt (what the model saw)</summary><pre className="log">{c.prompt.user}</pre></details>
                 <details><summary>response</summary><pre className="log">{prettyJson(c.response)}</pre></details>
                 {c.error && <div className="banner error">{c.error}</div>}
               </div>

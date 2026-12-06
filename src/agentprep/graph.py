@@ -31,7 +31,8 @@ def _wrap(name: str, ctx: RunContext):
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
             ctx.logger.log_event(name, "node_error", latency_s=time.perf_counter() - start, error=error)
-            return {"error": error, "failed_node": name}
+            # A node may attach what it produced before failing (e.g. llm_baseline's code).
+            return {**getattr(exc, "state_update", {}), "error": error, "failed_node": name}
         ctx.logger.log_event(name, "node_done", latency_s=time.perf_counter() - start)
         return update
 

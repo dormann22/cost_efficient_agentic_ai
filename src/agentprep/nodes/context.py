@@ -24,8 +24,11 @@ def build_context(
     rows, each section switchable via `context.sections`.
     """
     train = df.loc[train_index]
-    context: dict = {"n_train_rows": len(train)}
+    context: dict = {}
     if "schema" in context_cfg.sections:
+        # Row count is schema-level metadata: without `schema` (e.g. the llm_baseline's
+        # samples-only context) nothing but the sampled rows reaches the prompt.
+        context["n_train_rows"] = len(train)
         context["columns"] = [{"name": c, "dtype": str(train[c].dtype)} for c in train.columns]
     if "target" in context_cfg.sections:
         labels = train[dataset_cfg.target_column].dropna().unique()

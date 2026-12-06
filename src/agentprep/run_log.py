@@ -122,6 +122,7 @@ class RunLogger:
             "plan_source": final_state.get("plan_source"),
             "plan_n_steps": len((final_state.get("plan") or {}).get("steps", [])),
             "plan": final_state.get("plan"),  # the plan that actually ran (planner or fixed file)
+            "generated_code": final_state.get("generated_code"),  # llm_baseline only
             "status": "failed" if final_state.get("error") else "ok",
             "error": final_state.get("error"),
             "failed_node": final_state.get("failed_node"),

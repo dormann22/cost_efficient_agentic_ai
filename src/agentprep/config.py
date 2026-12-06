@@ -34,6 +34,19 @@ class DatasetCfg(BaseModel):
     source_url: str = ""
     # Generic CSV under paths.data_raw; datasets with a dedicated loader leave it unset.
     file: str | None = None
+    # Comparison levels for results (files under paths.plans): the floor plan, and per
+    # evaluator the handmade reference that fits that model family (rf <-> tree plan,
+    # logreg <-> plan with scaling). Display only; runs are unaffected.
+    floor_plan: str | None = None
+    reference_plans: dict[str, str] = {}
+
+    @field_validator("reference_plans")
+    @classmethod
+    def _known_evaluators(cls, v: dict[str, str]) -> dict[str, str]:
+        unknown = set(v) - set(EVALUATOR_NAMES)
+        if unknown:
+            raise ValueError(f"reference_plans for unknown evaluator(s) {sorted(unknown)}")
+        return v
 
     @field_validator("task")
     @classmethod
@@ -116,14 +129,18 @@ class BudgetCfg(BaseModel):
     max_usd_per_run: float = Field(gt=0)
 
 
-NODE_ORDER = ("context", "planner", "executor", "evaluator")
+NODE_ORDER = ("context", "planner", "llm_baseline", "executor", "evaluator")
+# The agent's default pipeline. `llm_baseline` is the pure-LLM comparison point and
+# never runs together with the agent's nodes (see Config._llm_baseline_is_isolated).
+AGENT_NODES = ("context", "planner", "executor", "evaluator")
+LLM_BASELINE_NODES = ("context", "llm_baseline", "evaluator")
 # Must match agentprep.evaluation.EVALUATORS (kept here to avoid a circular import;
 # a test checks they agree).
 EVALUATOR_NAMES = ("rf", "logreg")
 
 
 class PipelineCfg(BaseModel):
-    nodes: list[str] = list(NODE_ORDER)
+    nodes: list[str] = list(AGENT_NODES)
     fixed_plan: str | None = None
     checkpointer: str = "sqlite"
 
@@ -166,6 +183,16 @@ class PlannerCfg(BaseModel):
     user_prompt: str
 
 
+class LLMBaselineCfg(BaseModel):
+    """Pure-LLM baseline: raw train rows in, generated pandas code out (run in a
+    subprocess harness). Only active when `llm_baseline` is in `pipeline.nodes`."""
+
+    tier: str = "big"
+    system_prompt: str
+    user_prompt: str
+    timeout_s: float = Field(default=300, gt=0)  # wall clock for running the generated code
+
+
 class OpsCfg(BaseModel):
     enabled: list[str]
 
@@ -182,6 +209,25 @@ class Config(BaseModel):
     context: ContextCfg = ContextCfg()
     planner: PlannerCfg | None = None
     ops: OpsCfg | None = None
+    llm_baseline: LLMBaselineCfg | None = None
+
+    @model_validator(mode="after")
+    def _llm_baseline_is_isolated(self) -> "Config":
+        """The baseline must not borrow any technique under study: it runs only with the
+        context node restricted to raw sample rows (no schema / target classes / stats)
+        and the shared evaluator (decided 2026-12-06)."""
+        nodes = self.pipeline.nodes
+        if "llm_baseline" not in nodes:
+            return self
+        if set(nodes) != set(LLM_BASELINE_NODES):
+            raise ValueError(f"llm_baseline runs only as pipeline.nodes={list(LLM_BASELINE_NODES)}, got {nodes}")
+        if self.context.sections != ["samples"]:
+            raise ValueError(f"llm_baseline needs context.sections=[samples] (raw rows only), got {self.context.sections}")
+        if self.context.sample_rows < 1:
+            raise ValueError("llm_baseline needs context.sample_rows >= 1")
+        if self.llm_baseline is None:
+            raise ValueError("llm_baseline is enabled but the config has no `llm_baseline` section")
+        return self
 
     def active_dataset(self) -> DatasetCfg:
         """The dataset config selected by data.active."""

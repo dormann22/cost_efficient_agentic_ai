@@ -13,7 +13,8 @@ class RunState(TypedDict, total=False):
     split_hash: str
     context: dict          # what the planner is shown (context node, later profiler)
     plan: dict             # Plan.model_dump()
-    plan_source: str       # "planner" | "fixed"
+    plan_source: str       # "planner" | "fixed" | "llm_baseline"
+    generated_code: str    # llm_baseline only: the Python source the model wrote
     processed_ref: str     # path to the processed data (parquet)
     scores: dict           # primary evaluator's scores (evaluation.primary)
     scores_by_evaluator: dict  # {evaluator name: scores} for every enabled evaluator

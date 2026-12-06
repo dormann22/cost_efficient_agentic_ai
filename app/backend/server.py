@@ -33,6 +33,7 @@ from agentprep.config import DEFAULT_CONFIG_PATH, EVALUATOR_NAMES, NODE_ORDER, R
 from agentprep.data import load_raw_dataset, load_split, load_verified_split
 from agentprep.evaluation import EVALUATORS
 from agentprep.nodes.context import build_context
+from agentprep.nodes.llm_baseline import render_baseline_prompts
 from agentprep.nodes.planner import render_prompts
 from agentprep.ops import OPS
 from agentprep.run_log import git_state
@@ -49,6 +50,7 @@ EDITABLE_KEYS = (
     "context.sample_rows",
     "context.format",
     "planner.tier",
+    "llm_baseline.tier",
     "models.big.name",
     "models.big.reasoning_effort",
     "models.small.name",
@@ -162,11 +164,14 @@ def _live_progress(logs_dir: Path, job: Job) -> dict | None:
 
 
 def run_role(plan_source: str | None, fixed_plan: str | None) -> str:
-    """What a run stands for in the comparison: `agent` (LLM planner), `floor` (a fixed
+    """What a run stands for in the comparison: `agent` (LLM planner), `llm_baseline`
+    (pure-LLM code-gen baseline), `floor` (a fixed
     plan whose file name contains "floor", e.g. adult_floor_v1.json), `reference` (any
     other fixed plan = handmade preprocessing) or `other` (no plan was executed)."""
     if plan_source == "planner":
         return "agent"
+    if plan_source == "llm_baseline":
+        return "llm_baseline"
     if plan_source == "fixed":
         return "floor" if "floor" in Path(fixed_plan or "").stem.lower() else "reference"
     return "other"
@@ -181,8 +186,9 @@ def summarize_run(r: dict) -> dict:
     if scores is None and r.get("scores"):
         scores = {r.get("primary_evaluator", "rf"): r["scores"]}
     planner_model = effort = None
-    if "planner" in nodes:
-        tier = _get(cfg, "planner.tier") or "big"
+    llm_node = "planner" if "planner" in nodes else "llm_baseline" if "llm_baseline" in nodes else None
+    if llm_node:
+        tier = _get(cfg, f"{llm_node}.tier") or "big"
         planner_model = _get(r, f"models.{tier}.name")
         effort = _get(r, f"models.{tier}.reasoning_effort")
     return {
@@ -200,6 +206,7 @@ def summarize_run(r: dict) -> dict:
         "plan_n_steps": r.get("plan_n_steps"),
         "context_sections": r.get("context_sections"),
         "context_format": r.get("context_format"),
+        "context_sample_rows": r.get("context_sample_rows") if "samples" in (r.get("context_sections") or []) else None,
         "planner_model": planner_model,
         "reasoning_effort": effort,
         "primary_evaluator": r.get("primary_evaluator", "rf"),
@@ -258,7 +265,8 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG_PATH, base_overrides: li
             except FileNotFoundError:
                 has_split = False
             datasets.append({"name": name, "task": ds.task, "target_column": ds.target_column,
-                             "has_frozen_split": has_split})
+                             "has_frozen_split": has_split, "floor_plan": ds.floor_plan,
+                             "reference_plans": ds.reference_plans})
         snapshot = cfg.model_dump(mode="json")
         return {
             "datasets": datasets,
@@ -281,7 +289,8 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG_PATH, base_overrides: li
         """Planner input tokens from the real rendered prompt; output tokens from the
         median of earlier runs with the same model (fallback constant). Cache-free price."""
         cfg = config(req.overrides)
-        result = {"command": display_command(run_args(req)), "planner": "planner" in cfg.pipeline.nodes,
+        llm_node = next((n for n in ("planner", "llm_baseline") if n in cfg.pipeline.nodes), None)
+        result = {"command": display_command(run_args(req)), "planner": llm_node is not None,
                   "input_tokens": 0, "output_tokens": 0, "output_tokens_source": None,
                   "cost_per_run_usd": 0.0, "cost_total_usd": 0.0, "model": None, "priced": True}
         if not result["planner"]:
@@ -293,14 +302,19 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG_PATH, base_overrides: li
             except (FileNotFoundError, RuntimeError) as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             context = build_context(df, split.train_index, cfg.active_dataset(), cfg.context, cfg.project.seed)
-        system, user, _ = render_prompts(SimpleNamespace(config=cfg), context)
+        if llm_node == "llm_baseline":
+            system, user, _ = render_baseline_prompts(cfg, context)
+        else:
+            system, user, _ = render_prompts(SimpleNamespace(config=cfg), context)
 
         import tiktoken
 
         enc = tiktoken.get_encoding("o200k_base")
-        model_name = getattr(cfg.models, cfg.planner.tier).name
+        model_name = getattr(cfg.models, getattr(cfg, llm_node).tier).name
+        role = "llm_baseline" if llm_node == "llm_baseline" else "agent"  # code vs plan: different lengths
         past = [r.get("totals", {}).get("output_tokens") for r in _read_jsonl(cfg.path("logs") / "runs.jsonl")
-                if summarize_run(r)["planner_model"] == model_name and r.get("totals", {}).get("output_tokens")]
+                if (sr := summarize_run(r))["planner_model"] == model_name and sr["role"] == role
+                and r.get("totals", {}).get("output_tokens")]
         output_tokens = int(statistics.median(past)) if past else FALLBACK_OUTPUT_TOKENS
         price = cfg.cost.pricing.get(model_name)
         input_tokens = len(enc.encode(system)) + len(enc.encode(user))
@@ -400,6 +414,7 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG_PATH, base_overrides: li
             "record": record,
             "plan": plan,
             "plan_origin": plan_origin if plan is not None else None,
+            "generated_code": record.get("generated_code"),
             "calls": calls,
             "events": _read_jsonl(run_dir / "events.jsonl"),
         }

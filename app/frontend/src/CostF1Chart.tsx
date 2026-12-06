@@ -2,7 +2,7 @@ import { CartesianGrid, LabelList, Legend, ReferenceLine, ResponsiveContainer, S
 import { fmtF1, fmtUsd, runKind, type RunSummary } from "./api";
 
 export interface Point {
-  name: string; // run id, or label in per-label mode
+  name: string; // run label, or the configuration label in per-configuration mode
   kind: string;
   cost: number;
   f1: number;
@@ -11,40 +11,42 @@ export interface Point {
   runId?: string;
 }
 
-// Categorical slots 1–2 of the validated reference palette (see dataviz palette),
-// themed via CSS custom properties. Shape is the secondary encoding (circle vs square).
+// Categorical slots of the validated reference palette (see dataviz palette: the first
+// three pass all-pairs CVD checks in both modes), themed via CSS custom properties.
+// Shape is the secondary encoding. Fixed plans (no LLM, $0) are not points: they are
+// the horizontal floor / reference lines.
 const GROUPS = [
-  { key: "llm", name: "LLM planner", fill: "var(--series-1)", shape: "circle" as const },
-  { key: "fixed", name: "Fixed plan (no LLM)", fill: "var(--series-2)", shape: "square" as const },
+  { key: "llm", name: "Agent (LLM planner)", fill: "var(--series-1)", shape: "circle" as const },
+  { key: "baseline", name: "Pure LLM (code-gen, raw rows)", fill: "var(--series-3)", shape: "triangle" as const },
 ];
 
+/** A configuration = label + role (the same label could in principle mean two roles). */
+export const groupKey = (r: RunSummary) => `${r.role}|${r.label ?? "(no label)"}`;
+
+const pointGroup = (r: RunSummary) => (r.role === "llm_baseline" ? "baseline" : r.role === "agent" ? "llm" : null);
+
 export function toPoints(runs: RunSummary[], evaluator: string, perLabel: boolean): Record<string, Point[]> {
-  const scored = runs.filter((r) => r.status === "ok" && r.scores[evaluator]);
-  const groupOf = (r: RunSummary) => (r.plan_source === "planner" ? "llm" : "fixed");
-  const out: Record<string, Point[]> = { llm: [], fixed: [] };
+  const out: Record<string, Point[]> = { llm: [], baseline: [] };
+  const scored = runs.filter((r) => r.status === "ok" && r.scores[evaluator] && pointGroup(r));
   if (!perLabel) {
     for (const r of scored)
-      out[groupOf(r)].push({ name: r.label ?? r.run_id, kind: runKind(r), cost: r.totals.cost_usd ?? 0,
+      out[pointGroup(r)!].push({ name: r.label ?? r.run_id, kind: runKind(r), cost: r.totals.cost_usd ?? 0,
         f1: r.scores[evaluator].f1, n: 1, runId: r.run_id });
     return out;
   }
-  const byLabel = new Map<string, RunSummary[]>();
-  for (const r of scored) {
-    const key = `${groupOf(r)}|${r.label ?? "(no label)"}`;
-    byLabel.set(key, [...(byLabel.get(key) ?? []), r]);
-  }
-  for (const [key, rs] of byLabel) {
-    const [group, label] = key.split("|");
+  const byConfig = new Map<string, RunSummary[]>();
+  for (const r of scored) byConfig.set(groupKey(r), [...(byConfig.get(groupKey(r)) ?? []), r]);
+  for (const rs of byConfig.values()) {
     const f1s = rs.map((r) => r.scores[evaluator].f1);
     const mean = f1s.reduce((a, b) => a + b, 0) / f1s.length;
     const std = f1s.length > 1 ? Math.sqrt(f1s.reduce((a, b) => a + (b - mean) ** 2, 0) / (f1s.length - 1)) : 0;
-    out[group].push({ name: label, kind: runKind(rs[0]), n: rs.length, f1: mean, f1Std: std,
-      cost: rs.reduce((a, r) => a + (r.totals.cost_usd ?? 0), 0) / rs.length });
+    out[pointGroup(rs[0])!].push({ name: rs[0].label ?? "(no label)", kind: runKind(rs[0]), n: rs.length, f1: mean,
+      f1Std: std, cost: rs.reduce((a, r) => a + (r.totals.cost_usd ?? 0), 0) / rs.length });
   }
   return out;
 }
 
-/** A no-LLM comparison level: mean F1 of one floor or reference plan over the filtered runs. */
+/** A no-LLM comparison level: mean F1 of one floor or reference plan over the shown runs. */
 export interface Baseline {
   role: "floor" | "reference";
   plan: string;
@@ -52,20 +54,27 @@ export interface Baseline {
   n: number;
 }
 
-/** One horizontal line per floor / reference plan, so the agent's points read as
- *  "where between floor and reference". Follows the table filters like the points do. */
-export function toBaselines(runs: RunSummary[], evaluator: string): Baseline[] {
+/** One horizontal line per floor / reference plan, so the LLM points read as "where
+ *  between floor and reference". Follows the filters like the points do. `onlyPlans`
+ *  (from the dataset config: its floor + the reference matching this evaluator)
+ *  limits the lines to those; without it every fixed plan shown gets a line. */
+export function toBaselines(runs: RunSummary[], evaluator: string, onlyPlans?: string[]): Baseline[] {
   const groups = new Map<string, { role: Baseline["role"]; f1s: number[] }>();
+  const allowed = onlyPlans?.length ? new Set(onlyPlans.map((p) => p.replace(/\.json$/, ""))) : null;
   for (const r of runs) {
     if (r.status !== "ok" || !r.scores[evaluator] || (r.role !== "floor" && r.role !== "reference")) continue;
     const plan = (r.fixed_plan ?? "?").replace(/\.json$/, "");
+    if (allowed && !allowed.has(plan)) continue;
     const g = groups.get(plan) ?? { role: r.role, f1s: [] };
     g.f1s.push(r.scores[evaluator].f1);
     groups.set(plan, g);
   }
   return [...groups].map(([plan, g]) => ({ role: g.role, plan, n: g.f1s.length,
-    f1: g.f1s.reduce((a, b) => a + b, 0) / g.f1s.length })).sort((a, b) => a.f1 - b.f1);
+    f1: g.f1s.reduce((a, b) => a + b, 0) / g.f1s.length })).sort((a, b) => b.f1 - a.f1);
 }
+
+const lineStyle = (role: Baseline["role"]) =>
+  role === "floor" ? { stroke: "var(--text-secondary)", dash: "2 4" } : { stroke: "var(--text-secondary)", dash: "6 3" };
 
 /** Direct labels that would overlap an already placed one are skipped (the tooltip
  *  and the table still carry every point). Recharts may call a label renderer more
@@ -115,6 +124,26 @@ function TooltipBody({ active, payload }: { active?: boolean; payload?: { payloa
   );
 }
 
+/** The lines' key, below the plot instead of on it: close levels (e.g. two references
+ *  0.001 apart) can't overlap here. Ordered top to bottom like the lines. */
+function BaselineKey({ baselines }: { baselines: Baseline[] }) {
+  if (!baselines.length) return <p className="muted small-text">No floor / reference runs shown.</p>;
+  return (
+    <ul className="baseline-key">
+      {baselines.map((b) => {
+        const s = lineStyle(b.role);
+        return (
+          <li key={b.plan}>
+            <svg width="28" height="8" aria-hidden><line x1="0" y1="4" x2="28" y2="4" stroke={s.stroke} strokeWidth="2" strokeDasharray={s.dash} /></svg>
+            <span>{b.role}</span> <span className="mono">{b.plan}</span> <strong>{fmtF1(b.f1)}</strong>
+            {b.n > 1 && <span className="muted"> (n={b.n})</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export default function CostF1Chart({ points, baselines, evaluator, perLabel, onPick }: {
   points: Record<string, Point[]>;
   baselines: Baseline[];
@@ -122,46 +151,48 @@ export default function CostF1Chart({ points, baselines, evaluator, perLabel, on
   perLabel: boolean;
   onPick: (runId: string) => void;
 }) {
-  const all = [...points.llm, ...points.fixed];
-  if (all.length === 0) return <p className="muted">No successful runs with {evaluator} scores match the filters.</p>;
+  const all = GROUPS.flatMap((g) => points[g.key] ?? []);
+  if (all.length === 0 && baselines.length === 0)
+    return <p className="muted">No successful runs with {evaluator} scores match the filters.</p>;
   const placed: Placed = new Map();
   const ticks = f1Ticks([...all.map((p) => p.f1), ...baselines.map((b) => b.f1)]);
   const decimals = ticks.length > 1 && ticks[1] - ticks[0] < 0.01 ? 3 : 2;
+  const maxCost = Math.max(0, ...all.map((p) => p.cost));
   return (
-    <div className="chart" role="img" aria-label={`Cost versus ${evaluator} F1 per ${perLabel ? "label" : "run"}; same data in the table below`}>
-      <ResponsiveContainer width="100%" height={340}>
-        <ScatterChart margin={{ top: 16, right: 96, bottom: 28, left: 8 }}>
-          <CartesianGrid stroke="var(--grid)" strokeDasharray="0" vertical={false} />
-          <XAxis type="number" dataKey="cost" name="cost" tickFormatter={(v: number) => fmtUsd(v)}
-            stroke="var(--axis)" tick={{ fill: "var(--text-secondary)", fontSize: 12 }}
-            label={{ value: "cost per run (USD)", position: "insideBottom", offset: -16, fill: "var(--text-secondary)", fontSize: 12 }} />
-          <YAxis type="number" dataKey="f1" name="F1" width={56}
-            domain={[ticks[0], ticks[ticks.length - 1]]} ticks={ticks} interval={0}
-            tickFormatter={(v: number) => v.toFixed(decimals)} stroke="var(--axis)" tick={{ fill: "var(--text-secondary)", fontSize: 12 }}
-            label={{ value: `F1 (${evaluator})`, angle: -90, position: "insideLeft", fill: "var(--text-secondary)", fontSize: 12 }} />
-          <Tooltip content={<TooltipBody />} cursor={{ stroke: "var(--axis)", strokeDasharray: "3 3" }} />
-          <Legend verticalAlign="top" align="left" height={28} wrapperStyle={{ fontSize: 13 }}
-            formatter={(value: string) => <span style={{ color: "var(--text-primary)" }}>{value}</span>} />
-          {baselines.map((b, i) => (
-            // Labels alternate above / below the line so two close levels stay readable.
-            <ReferenceLine key={b.plan} y={b.f1} stroke={b.role === "floor" ? "var(--axis)" : "var(--text-secondary)"}
-              strokeDasharray={b.role === "floor" ? "2 4" : "6 3"} strokeWidth={1.5} ifOverflow="extendDomain"
-              label={{ value: `${b.role === "floor" ? "floor" : "ref"} ${b.plan} ${fmtF1(b.f1)}${b.n > 1 ? ` (n=${b.n})` : ""}`,
-                position: i % 2 === 0 ? "insideBottomRight" : "insideTopRight", fill: "var(--text-secondary)", fontSize: 11 }} />
-          ))}
-          {GROUPS.map((g) => (
-            <Scatter key={g.key} name={g.name} data={points[g.key]} fill={g.fill} shape={g.shape}
-              stroke="var(--surface-1)" strokeWidth={2} isAnimationActive={false}
-              onClick={(d: unknown) => {
-                const id = (d as { payload?: Point }).payload?.runId;
-                if (id) onPick(id);
-              }}
-              style={{ cursor: perLabel ? "default" : "pointer" }}>
-              {perLabel && <LabelList dataKey="name" content={makeLabel(placed, g.key)} />}
-            </Scatter>
-          ))}
-        </ScatterChart>
-      </ResponsiveContainer>
-    </div>
+    <>
+      <div className="chart" role="img" aria-label={`Cost versus ${evaluator} F1 per ${perLabel ? "configuration" : "run"}; same data in the table below`}>
+        <ResponsiveContainer width="100%" height={320}>
+          <ScatterChart margin={{ top: 12, right: 150, bottom: 28, left: 8 }}>
+            <CartesianGrid stroke="var(--grid)" strokeDasharray="0" vertical={false} />
+            <XAxis type="number" dataKey="cost" name="cost" domain={[0, maxCost > 0 ? "auto" : 0.01]} tickFormatter={(v: number) => fmtUsd(v)}
+              stroke="var(--axis)" tick={{ fill: "var(--text-secondary)", fontSize: 12 }}
+              label={{ value: "cost per run (USD)", position: "insideBottom", offset: -16, fill: "var(--text-secondary)", fontSize: 12 }} />
+            <YAxis type="number" dataKey="f1" name="F1" width={56}
+              domain={[ticks[0], ticks[ticks.length - 1]]} ticks={ticks} interval={0}
+              tickFormatter={(v: number) => v.toFixed(decimals)} stroke="var(--axis)" tick={{ fill: "var(--text-secondary)", fontSize: 12 }}
+              label={{ value: `F1 (${evaluator})`, angle: -90, position: "insideLeft", fill: "var(--text-secondary)", fontSize: 12 }} />
+            <Tooltip content={<TooltipBody />} cursor={{ stroke: "var(--axis)", strokeDasharray: "3 3" }} />
+            <Legend verticalAlign="top" align="left" height={28} wrapperStyle={{ fontSize: 13 }}
+              formatter={(value: string) => <span style={{ color: "var(--text-primary)" }}>{value}</span>} />
+            {baselines.map((b) => {
+              const s = lineStyle(b.role);
+              return <ReferenceLine key={b.plan} y={b.f1} stroke={s.stroke} strokeDasharray={s.dash} strokeWidth={1.5} ifOverflow="extendDomain" />;
+            })}
+            {GROUPS.map((g) => (
+              <Scatter key={g.key} name={g.name} data={points[g.key]} fill={g.fill} shape={g.shape}
+                stroke="var(--surface-1)" strokeWidth={2} isAnimationActive={false}
+                onClick={(d: unknown) => {
+                  const id = (d as { payload?: Point }).payload?.runId;
+                  if (id) onPick(id);
+                }}
+                style={{ cursor: perLabel ? "default" : "pointer" }}>
+                <LabelList dataKey="name" content={makeLabel(placed, g.key)} />
+              </Scatter>
+            ))}
+          </ScatterChart>
+        </ResponsiveContainer>
+      </div>
+      <BaselineKey baselines={baselines} />
+    </>
   );
 }

@@ -24,7 +24,10 @@ def client(toy_config, tmp_path):
 
 def test_options_list_datasets_plans_and_defaults(client):
     opts = client.get("/api/options").json()
-    assert {"name": "toy", "task": "classification", "target_column": "label", "has_frozen_split": True} in opts["datasets"]
+    assert {"name": "toy", "task": "classification", "target_column": "label", "has_frozen_split": True,
+            "floor_plan": None, "reference_plans": {}} in opts["datasets"]
+    adult = next(d for d in opts["datasets"] if d["name"] == "adult")
+    assert adult["reference_plans"] == {"rf": "adult_tree_v1.json", "logreg": "adult_logreg_v1.json"}
     assert opts["plans"] == ["toy_plan.json"]
     assert opts["defaults"]["data.active"] == "toy"
     assert opts["defaults"]["pipeline.nodes"] == ["context", "planner", "executor", "evaluator"]
@@ -88,3 +91,27 @@ def test_run_role_from_plan_source_and_plan_name():
     assert run_role("fixed", "adult_tree_v1.json") == "reference"
     assert run_role("fixed", "adult_logreg_v1.json") == "reference"
     assert run_role(None, None) == "other"
+    assert run_role("llm_baseline", None) == "llm_baseline"
+
+
+BASELINE = {"pipeline.nodes": ["context", "llm_baseline", "evaluator"], "context.sections": ["samples"],
+            "context.sample_rows": 20}
+
+
+def test_estimate_and_detail_for_the_llm_baseline(client, toy_config):
+    # The baseline borrows no agent technique: mixing it with planner nodes is refused.
+    mixed = {**BASELINE, "pipeline.nodes": ["context", "planner", "llm_baseline", "evaluator"]}
+    assert client.post("/api/estimate", json={"overrides": mixed}).status_code == 422
+
+    est = client.post("/api/estimate", json={"overrides": BASELINE}).json()
+    small = client.post("/api/estimate", json={"overrides": {**BASELINE, "context.sample_rows": 5}}).json()
+    assert est["planner"] and est["input_tokens"] > small["input_tokens"] > 100
+
+    from test_llm_baseline import GOOD_CODE, _baseline_config
+
+    record = run_pipeline(_baseline_config(toy_config), label="b", chat_models=fake_llm(json.dumps({"code": GOOD_CODE})))
+    detail = client.get(f"/api/runs/{record['run_id']}").json()
+    assert detail["generated_code"] == GOOD_CODE
+    assert detail["summary"]["role"] == "llm_baseline"
+    assert detail["summary"]["planner_model"] == toy_config.models.big.name
+    assert detail["summary"]["context_sample_rows"] == 10

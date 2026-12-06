@@ -162,7 +162,8 @@ def test_cost_accounts_for_cache_reads_writes_and_reasoning(toy_config):
     assert record["totals"]["reasoning_tokens"] == 60_000
 
 
-def test_unset_temperature_is_not_sent_and_reasoning_effort_is(toy_config):
+def test_unset_temperature_is_not_sent_and_reasoning_effort_is(toy_config, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-used")  # only builds the client, no call
     from agentprep.config import ModelCfg
     from agentprep.llm.client import _build_chat_model
 
