@@ -1,8 +1,0 @@
-{"run_id": "20261026_133700_7a832e", "ts": "2026-10-26T12:37:00.194+00:00", "node": "context", "event": "node_start"}
-{"run_id": "20261026_133700_7a832e", "ts": "2026-10-26T12:37:00.209+00:00", "node": "context", "event": "node_done", "latency_s": 0.014814199996180832}
-{"run_id": "20261026_133700_7a832e", "ts": "2026-10-26T12:37:00.212+00:00", "node": "planner", "event": "node_start"}
-{"run_id": "20261026_133700_7a832e", "ts": "2026-10-26T12:37:07.027+00:00", "node": "planner", "event": "node_done", "latency_s": 6.814588599954732}
-{"run_id": "20261026_133700_7a832e", "ts": "2026-10-26T12:37:07.029+00:00", "node": "executor", "event": "node_start"}
-{"run_id": "20261026_133700_7a832e", "ts": "2026-10-26T12:37:07.452+00:00", "node": "executor", "event": "node_done", "latency_s": 0.42306329996790737}
-{"run_id": "20261026_133700_7a832e", "ts": "2026-10-26T12:37:07.456+00:00", "node": "evaluator", "event": "node_start"}
-{"run_id": "20261026_133700_7a832e", "ts": "2026-10-26T12:37:09.519+00:00", "node": "evaluator", "event": "node_done", "latency_s": 2.062011700007133}

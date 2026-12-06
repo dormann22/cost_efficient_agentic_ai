@@ -1,7 +1,0 @@
-{"run_id": "20261026_133644_793bba", "ts": "2026-10-26T12:36:44.302+00:00", "node": "context", "event": "node_start"}
-{"run_id": "20261026_133644_793bba", "ts": "2026-10-26T12:36:44.325+00:00", "node": "context", "event": "node_done", "latency_s": 0.02235900005325675}
-{"run_id": "20261026_133644_793bba", "ts": "2026-10-26T12:36:44.326+00:00", "node": "executor", "event": "node_start"}
-{"run_id": "20261026_133644_793bba", "ts": "2026-10-26T12:36:44.328+00:00", "node": "executor", "event": "fallback", "reason": "no planner plan; using fixed plan", "fixed_plan": "D:\\Thesis\\plans\\adult_manual_v1.json"}
-{"run_id": "20261026_133644_793bba", "ts": "2026-10-26T12:36:44.974+00:00", "node": "executor", "event": "node_done", "latency_s": 0.647506200009957}
-{"run_id": "20261026_133644_793bba", "ts": "2026-10-26T12:36:44.976+00:00", "node": "evaluator", "event": "node_start"}
-{"run_id": "20261026_133644_793bba", "ts": "2026-10-26T12:36:46.989+00:00", "node": "evaluator", "event": "node_done", "latency_s": 2.0127852000296116}
