@@ -171,7 +171,7 @@ class ContextCfg(BaseModel):
     @field_validator("sections")
     @classmethod
     def _known_sections(cls, v: list[str]) -> list[str]:
-        unknown = set(v) - {"schema", "target", "samples"}
+        unknown = set(v) - {"schema", "target", "stats", "samples"}
         if unknown:
             raise ValueError(f"unknown context section(s) {sorted(unknown)}")
         return v

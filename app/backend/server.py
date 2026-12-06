@@ -59,7 +59,7 @@ EDITABLE_KEYS = (
     "evaluation.evaluators",
     "evaluation.primary",
 )
-CONTEXT_SECTIONS = ("schema", "target", "samples")
+CONTEXT_SECTIONS = ("schema", "target", "stats", "samples")
 CONTEXT_FORMATS = ("text", "json_compact", "json_pretty")
 REASONING_EFFORTS = (None, "none", "low", "medium", "high", "xhigh", "max")
 # Output-token guess for the cost estimate when no earlier run of that model exists.
