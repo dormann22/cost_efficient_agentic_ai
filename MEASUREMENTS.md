@@ -155,7 +155,7 @@ otherwise the numbers can't be reproduced.
   possibly larger for logreg; the real test is a dirtier / private dataset.
 
 ### M5 — Pure-LLM code-gen baseline (base LLM), row-count sweep
-- **Status:** ready — branch `demo` (uncommitted when written; fill in the commit the runs report)
+- **Status:** ready — code at `040d7a1` (branch `demo`, pushed); measure on a clean tree, fill in the commit the runs report
 - **Added:** 2026-12-06 — **Roadmap:** Demo D2 / Phase 1b item 13
 - **What changes:** graph node `llm_baseline`: k raw train rows in the prompt (context
   node restricted to `sections=[samples]`, nothing else), the model writes pandas
