@@ -59,6 +59,7 @@ export default function App() {
                   setRunsVersion((v) => v + 1);
                   loadOptions();
                 }}
+                onDatasetsChanged={loadOptions}
                 onOpenRun={showRun}
               />
             </div>

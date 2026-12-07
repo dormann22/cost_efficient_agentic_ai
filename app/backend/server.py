@@ -25,7 +25,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
@@ -37,6 +37,9 @@ from agentprep.nodes.llm_baseline import render_baseline_prompts
 from agentprep.nodes.planner import render_prompts
 from agentprep.ops import OPS
 from agentprep.run_log import git_state
+from agentprep.uploads import UploadError
+from agentprep.uploads import preview as preview_upload
+from agentprep.uploads import register as register_upload
 
 RUN_SCRIPT = REPO_ROOT / "scripts" / "run_linear.py"
 FRONTEND_DIST = REPO_ROOT / "app" / "frontend" / "dist"
@@ -67,6 +70,7 @@ FALLBACK_OUTPUT_TOKENS = 600
 RUN_LINE = re.compile(r"^\[(\d+)/(\d+)\] (\S+) (ok|failed)")
 RUN_ID = re.compile(r"^[\w-]+$")
 MAX_JOB_LINES = 2000
+MAX_UPLOAD_BYTES = 100_000_000
 
 
 class RunRequest(BaseModel):
@@ -270,7 +274,8 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG_PATH, base_overrides: li
         snapshot = cfg.model_dump(mode="json")
         return {
             "datasets": datasets,
-            "plans": sorted(p.name for p in cfg.path("plans").glob("*.json")),
+            # Includes generated floor plans of uploaded datasets (uploads/<name>_floor_v1.json).
+            "plans": sorted(p.relative_to(cfg.path("plans")).as_posix() for p in cfg.path("plans").rglob("*.json")),
             "ops": [{"name": n, "description": spec.description} for n, spec in OPS.items()],
             "evaluators": [{"name": n, "version": EVALUATORS[n].version} for n in EVALUATOR_NAMES],
             "node_order": list(NODE_ORDER),
@@ -283,6 +288,32 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG_PATH, base_overrides: li
             "budget_usd_per_run": cfg.budget.max_usd_per_run,
             "git": git_state(ignore=[cfg.path("logs")]),
         }
+
+    async def _read_upload(file: UploadFile) -> bytes:
+        data = await file.read(MAX_UPLOAD_BYTES + 1)
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail=f"file larger than {MAX_UPLOAD_BYTES // 1_000_000} MB")
+        return data
+
+    @app.post("/api/datasets/preview")
+    async def dataset_preview(file: UploadFile = File(...)) -> dict:
+        """Columns, separator and value counts, for picking the target in the form."""
+        try:
+            return preview_upload(await _read_upload(file))
+        except UploadError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/datasets", status_code=201)
+    async def dataset_upload(file: UploadFile = File(...), name: str = Form(...), target_column: str = Form(...),
+                             positive_class: str = Form(...), sep: str | None = Form(None)) -> dict:
+        """Register an uploaded CSV: catalog entry, frozen split, generated floor plan."""
+        cfg = config()
+        try:
+            name, ds = register_upload(cfg, name.strip(), await _read_upload(file), target_column, positive_class, sep)
+        except UploadError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"name": name, "target_column": ds.target_column, "positive_class": ds.positive_class,
+                "floor_plan": ds.floor_plan}
 
     @app.post("/api/estimate")
     def estimate(req: RunRequest) -> dict:

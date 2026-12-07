@@ -34,6 +34,7 @@ class DatasetCfg(BaseModel):
     source_url: str = ""
     # Generic CSV under paths.data_raw; datasets with a dedicated loader leave it unset.
     file: str | None = None
+    sep: str = ","  # CSV field separator (uploaded files may use ';' or tabs)
     # Comparison levels for results (files under paths.plans): the floor plan, and per
     # evaluator the handmade reference that fits that model family (rf <-> tree plan,
     # logreg <-> plan with scaling). Display only; runs are unaffected.
@@ -275,7 +276,31 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH, overrides: list[str] | N
         raise FileNotFoundError(f"Config not found at {path}")
     with path.open("r", encoding="utf-8") as f:
         raw = yaml.safe_load(f)
-    return Config(**apply_overrides(raw, overrides or []))
+    raw = apply_overrides(raw, overrides or [])
+    _merge_uploaded_datasets(raw)
+    return Config(**raw)
+
+
+UPLOADS_CATALOG = "catalog.yaml"
+
+
+def uploads_dir(data_raw: str | Path) -> Path:
+    """Where datasets uploaded in the UI live: `<paths.data_raw>/uploads/` (gitignored
+    with the rest of the raw data), with their catalog entries in `catalog.yaml`."""
+    return (REPO_ROOT / data_raw).resolve() / "uploads"
+
+
+def _merge_uploaded_datasets(raw: dict) -> None:
+    """Add uploaded datasets to `data.catalog`. config.yaml entries win on a name clash.
+    The merged entries are part of the effective config, so they are snapshotted and
+    hashed with every run like any other dataset."""
+    path = uploads_dir(raw.get("paths", {}).get("data_raw", "data/raw")) / UPLOADS_CATALOG
+    if not path.exists():
+        return
+    uploaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    catalog = raw.setdefault("data", {}).setdefault("catalog", {})
+    for name, entry in uploaded.items():
+        catalog.setdefault(name, entry)
 
 
 if __name__ == "__main__":

@@ -13,5 +13,6 @@ langgraph-checkpoint-sqlite>=3.1
 langchain-openai>=1.7
 fastapi>=0.115
 uvicorn>=0.30
+python-multipart>=0.0.20  # dataset upload in the local UI
 tiktoken
 httpx

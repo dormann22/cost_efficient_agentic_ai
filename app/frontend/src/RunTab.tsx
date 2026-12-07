@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import UploadDataset from "./UploadDataset";
 import { api, fmtUsd, type Estimate, type Job, type Options, type Overrides, type RunEvent } from "./api";
 
 type Values = Record<string, unknown>;
@@ -21,10 +22,12 @@ function toggle(list: string[], item: string, order: string[]): string[] {
 export default function RunTab({
   options,
   onJobFinished,
+  onDatasetsChanged,
   onOpenRun,
 }: {
   options: Options;
   onJobFinished: () => void;
+  onDatasetsChanged: () => void;
   onOpenRun: (runId: string) => void;
 }) {
   const [values, setValues] = useState<Values>(() => ({ ...options.defaults }));
@@ -35,6 +38,15 @@ export default function RunTab({
   const [jobs, setJobs] = useState<Job[]>([]);
   const [startError, setStartError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [uploading, setUploading] = useState(false);
+
+  // Switching dataset also switches the fixed plan to that dataset's floor (uploads) or
+  // back to the configured default (the dataset in config.yaml).
+  const selectDataset = (name: string, floorPlan?: string | null) => {
+    const ds = options.datasets.find((d) => d.name === name);
+    const plan = name === options.defaults["data.active"] ? options.defaults["pipeline.fixed_plan"] : floorPlan ?? ds?.floor_plan ?? null;
+    setValues((v) => ({ ...v, "data.active": name, "pipeline.fixed_plan": plan }));
+  };
 
   const set = (key: string, value: unknown) => setValues((v) => ({ ...v, [key]: value }));
   const nodes = values["pipeline.nodes"] as string[];
@@ -133,7 +145,7 @@ export default function RunTab({
           <h2>Data</h2>
           <label className="field">
             <span>Dataset</span>
-            <select value={values["data.active"] as string} onChange={(e) => set("data.active", e.target.value)}>
+            <select value={values["data.active"] as string} onChange={(e) => selectDataset(e.target.value)}>
               {options.datasets.map((d) => (
                 <option key={d.name} value={d.name} disabled={!d.has_frozen_split}>
                   {d.name} — {d.task}, target “{d.target_column}”{d.has_frozen_split ? "" : " (no frozen split)"}
@@ -141,6 +153,19 @@ export default function RunTab({
               ))}
             </select>
           </label>
+          {uploading ? (
+            <UploadDataset
+              existing={options.datasets.map((d) => d.name)}
+              onCancel={() => setUploading(false)}
+              onDone={(name, floorPlan) => {
+                setUploading(false);
+                onDatasetsChanged();
+                selectDataset(name, floorPlan);
+              }}
+            />
+          ) : (
+            <button type="button" className="link" onClick={() => setUploading(true)}>+ upload a dataset (CSV)</button>
+          )}
         </section>
 
         <section>
