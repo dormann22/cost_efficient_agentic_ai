@@ -28,6 +28,7 @@ version (if any) produced their numbers.
 | Suite version | Date | Contents |
 |---|---|---|
 | v1 | 2026-12-07 | M1 floor / ref-tree / ref-logreg (×1), M1 schema-only / full, M3 stats / stats-samples, M5 100 / 1000 / 5000 rows (×5) — 10 configurations, 38 runs on Adult, ≈ $2.84 cache-free estimate (the same round observed ≈ $0.95 with prompt caching) |
+| v2 | 2026-12-07 | as v1, but M5-llm-baseline-5000 ×2 instead of ×5 (cost: it was ≈ 76 % of v1) — 35 runs on Adult, ≈ $1.54 cache-free estimate |
 
 Not in it (yet): M2 context formats (serialization-only ablation, not a per-dataset
 comparison), M4 feature-engineering ops (`pending`).
