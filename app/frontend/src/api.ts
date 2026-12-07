@@ -132,7 +132,29 @@ export interface RunDetail {
   events: RunEvent[];
 }
 
+export interface DatasetPreview {
+  sep: string;
+  n_rows: number;
+  columns: { name: string; dtype: string; n_unique: number; n_missing: number; values: { value: string; count: number }[] }[];
+}
+
 export class ApiError extends Error {}
+
+/** Multipart request (file upload): no JSON content type, the browser sets the boundary. */
+async function upload<T>(path: string, form: FormData): Promise<T> {
+  const res = await fetch(path, { method: "POST", body: form });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(detail);
+  }
+  return res.json() as Promise<T>;
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...init });
@@ -163,6 +185,17 @@ export const api = {
   stopJob: (id: string) => request<Job>(`/api/jobs/${id}`, { method: "DELETE" }),
   runs: () => request<RunSummary[]>("/api/runs"),
   run: (id: string) => request<RunDetail>(`/api/runs/${encodeURIComponent(id)}`),
+  previewDataset: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return upload<DatasetPreview>("/api/datasets/preview", form);
+  },
+  uploadDataset: (file: File, fields: { name: string; target_column: string; positive_class: string; sep: string }) => {
+    const form = new FormData();
+    form.append("file", file);
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    return upload<{ name: string; floor_plan: string | null }>("/api/datasets", form);
+  },
 };
 
 export const fmtUsd = (v: number | null | undefined) =>

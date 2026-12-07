@@ -110,7 +110,10 @@ export default function ResultsTab({ options, version, openRunId, onOpenRun }: {
   const dsInfo = options.datasets.find((d) => d.name === dataset);
   const linePlans = (evaluator: string) =>
     dsInfo ? [dsInfo.floor_plan, dsInfo.reference_plans?.[evaluator]].filter((p): p is string => !!p) : [];
-  const datasets = useMemo(() => [...new Set([dataset, ...runs.map((r) => r.dataset).filter(Boolean)])], [runs, dataset]);
+  const datasets = useMemo(
+    () => [...new Set([dataset, ...options.datasets.map((d) => d.name), ...runs.map((r) => r.dataset).filter(Boolean)])],
+    [runs, dataset, options.datasets],
+  );
 
   const toggle = (set: Set<string>, key: string) => {
     const next = new Set(set);

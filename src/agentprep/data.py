@@ -39,7 +39,7 @@ def load_raw_dataset(config: Config, name: str | None = None) -> pd.DataFrame:
     name = name or config.data.active
     dataset_cfg = config.data.catalog[name]
     if dataset_cfg.file:
-        return pd.read_csv(config.path("data_raw") / dataset_cfg.file)
+        return pd.read_csv(config.path("data_raw") / dataset_cfg.file, sep=dataset_cfg.sep)
     if name != "adult":
         raise NotImplementedError(f"No raw loader registered for dataset {name!r}")
 

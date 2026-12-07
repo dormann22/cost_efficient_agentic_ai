@@ -21,6 +21,8 @@ data/processed/*
 # Logs: not versioned (since 2026-12-06) — run records stay local only; keep the folder via .gitkeep.
 logs/*
 !logs/.gitkeep
+# Floor plans generated for datasets uploaded in the UI (the data itself is under data/raw)
+plans/uploads/
 # Local context files for Claude (not versioned)
 context/
 

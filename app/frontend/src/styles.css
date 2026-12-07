@@ -210,3 +210,8 @@ tr.config-row td.muted, tr.config-row td .muted { font-weight: 400; }
 tr.run-row td { background: var(--surface-0, transparent); font-size: 12px; }
 tr.run-row td:first-child { padding-left: 28px; }
 .caret { display: inline-block; width: 12px; color: var(--text-secondary); }
+
+/* Dataset upload panel (Run tab) */
+.upload { margin-top: 10px; background: var(--surface-0); }
+.upload h3 { margin: 0 0 8px; font-size: 14px; }
+.upload .row { margin-top: 8px; align-items: flex-end; }
