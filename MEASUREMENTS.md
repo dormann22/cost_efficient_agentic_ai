@@ -11,6 +11,27 @@ Statuses: `pending` (not reached yet) → `ready` (code exists, not measured) �
 An entry is only `measured` with a commit hash and a clean working tree at run time —
 otherwise the numbers can't be reproduced.
 
+## Full test (`suites/full_test.yaml`)
+
+The configurations that make up the current comparison, runnable in one go on any
+dataset: `python scripts/run_suite.py --suite full_test [--set data.active=<name>]`
+(or **Full test** on the Run tab; `--dry-run` lists what would run). Each run keeps its
+entry label (`M1-floor`, `M3-stats`, …) and records `suite: {name, version}` in
+`run.json`. Entries whose dataset placeholder is missing (e.g. no handmade reference
+for an uploaded dataset) are skipped and listed.
+
+What is in it is decided per measurement point: when an entry here becomes `ready`,
+decide whether its configuration(s) join `full_test`; on every change bump the suite's
+`version` and add a changelog line in the file. Measured entries say which suite
+version (if any) produced their numbers.
+
+| Suite version | Date | Contents |
+|---|---|---|
+| v1 | 2026-12-07 | M1 floor / ref-tree / ref-logreg (×1), M1 schema-only / full, M3 stats / stats-samples, M5 100 / 1000 / 5000 rows (×5) — 10 configurations, 38 runs on Adult, ≈ $2.84 cache-free estimate (the same round observed ≈ $0.95 with prompt caching) |
+
+Not in it (yet): M2 context formats (serialization-only ablation, not a per-dataset
+comparison), M4 feature-engineering ops (`pending`).
+
 ## Entry template
 
 ```markdown

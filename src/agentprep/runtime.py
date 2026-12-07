@@ -30,8 +30,9 @@ class RunContext:
         config: Config,
         label: str | None = None,
         chat_models: dict[str, BaseChatModel] | None = None,
+        suite: dict | None = None,
     ) -> "RunContext":
-        logger = RunLogger(config, label=label)
+        logger = RunLogger(config, label=label, suite=suite)
         return cls(config=config, logger=logger, llm=LLMClient(config, logger, chat_models))
 
     def raw_data(self) -> pd.DataFrame:

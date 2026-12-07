@@ -20,6 +20,20 @@ export interface Options {
   defaults: Record<string, unknown>;
   budget_usd_per_run: number;
   git: { git_commit: string | null; git_dirty: boolean | null };
+  /** Test suites (suites/<name>.yaml) the "Full test" card can run. */
+  suites: { name: string; version: number; description: string }[];
+}
+
+export interface SuiteEstimate {
+  name: string;
+  version: number;
+  description: string;
+  dataset: string;
+  command: string;
+  entries: { label: string; repeats: number; skipped: string | null; overrides: Overrides; estimate: Omit<Estimate, "command"> | null }[];
+  total_runs: number;
+  cost_total_usd: number;
+  priced: boolean;
 }
 
 export interface Estimate {
@@ -52,6 +66,9 @@ export interface Job {
   status: "running" | "done" | "failed" | "stopped";
   returncode: number | null;
   run_ids: string[];
+  suite: string | null;
+  /** Suite jobs: the configuration now running. */
+  stage: { index: number; of: number; label: string; repeats: number } | null;
   lines: string[];
   live: { run_id: string; run_index: number; node: string | null; event: string | null; events: RunEvent[] } | null;
 }
@@ -175,11 +192,15 @@ export interface RunRequest {
   overrides: Overrides;
   label: string | null;
   repeats: number;
+  suite?: string | null;
 }
 
 export const api = {
   options: () => request<Options>("/api/options"),
   estimate: (body: RunRequest) => request<Estimate>("/api/estimate", { method: "POST", body: JSON.stringify(body) }),
+  suiteEstimate: (name: string, overrides: Overrides) =>
+    request<SuiteEstimate>(`/api/suites/${encodeURIComponent(name)}/estimate`, {
+      method: "POST", body: JSON.stringify({ overrides, label: null, repeats: 1 }) }),
   startJob: (body: RunRequest) => request<Job>("/api/jobs", { method: "POST", body: JSON.stringify(body) }),
   jobs: () => request<Job[]>("/api/jobs"),
   stopJob: (id: string) => request<Job>(`/api/jobs/${id}`, { method: "DELETE" }),

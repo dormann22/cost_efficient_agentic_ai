@@ -1,0 +1,54 @@
+# full_test: every configuration of the current comparison, run in one go on one dataset
+# (scripts/run_suite.py --suite full_test, or the "Full test" button on the Run tab).
+#
+# This file is the record of what belongs in the full test. Change it deliberately:
+# add a configuration when its measurement point becomes `ready` and is meant to be
+# compared on every dataset; remove one only when it is superseded. Bump `version` on
+# every change (logged in each run's run.json as `suite`) and note it in the changelog.
+#
+# `set`: config overrides as dotted keys (same as --set), applied on top of config.yaml
+# and the chosen dataset. Placeholders resolve against the active dataset's catalog
+# entry: {floor_plan}, {reference_plans.rf}, {reference_plans.logreg}. A configuration
+# whose placeholder is missing for that dataset (e.g. no handmade reference for an
+# uploaded dataset) is skipped, and the skip is printed.
+#
+# Changelog:
+#   v1 (2026-12-07): M1 floor / references / schema-only / full, M3 stats (+samples),
+#                    M5 pure LLM at 100 / 1000 / 5000 rows — the first measurement round.
+
+name: full_test
+version: 1
+description: "Floor, handmade references, linear agent (schema-only, full), metadata stats, pure-LLM baseline at 100 / 1000 / 5000 rows"
+repeats: 5   # default for every configuration below; fixed plans are deterministic -> 1
+
+configs:
+  # --- No-LLM comparison levels (M1) ---
+  - label: M1-floor
+    repeats: 1
+    set: {pipeline.nodes: [executor, evaluator], pipeline.fixed_plan: "{floor_plan}"}
+  - label: M1-ref-tree
+    repeats: 1
+    set: {pipeline.nodes: [executor, evaluator], pipeline.fixed_plan: "{reference_plans.rf}"}
+  - label: M1-ref-logreg
+    repeats: 1
+    set: {pipeline.nodes: [executor, evaluator], pipeline.fixed_plan: "{reference_plans.logreg}"}
+
+  # --- Linear agent (M1) ---
+  - label: M1-schema-only
+    set: {context.sections: [schema, target]}
+  - label: M1-full
+    set: {context.sections: [schema, target, samples]}
+
+  # --- Metadata instead of rows (M3) ---
+  - label: M3-stats
+    set: {context.sections: [schema, target, stats]}
+  - label: M3-stats-samples
+    set: {context.sections: [schema, target, stats, samples]}
+
+  # --- Pure-LLM baseline, raw rows in the prompt (M5) ---
+  - label: M5-llm-baseline-100
+    set: {pipeline.nodes: [context, llm_baseline, evaluator], context.sections: [samples], context.sample_rows: 100}
+  - label: M5-llm-baseline-1000
+    set: {pipeline.nodes: [context, llm_baseline, evaluator], context.sections: [samples], context.sample_rows: 1000}
+  - label: M5-llm-baseline-5000
+    set: {pipeline.nodes: [context, llm_baseline, evaluator], context.sections: [samples], context.sample_rows: 5000}

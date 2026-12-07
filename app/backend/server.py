@@ -37,11 +37,13 @@ from agentprep.nodes.llm_baseline import render_baseline_prompts
 from agentprep.nodes.planner import render_prompts
 from agentprep.ops import OPS
 from agentprep.run_log import git_state
+from agentprep.suites import list_suites, load_suite, resolve
 from agentprep.uploads import UploadError
 from agentprep.uploads import preview as preview_upload
 from agentprep.uploads import register as register_upload
 
 RUN_SCRIPT = REPO_ROOT / "scripts" / "run_linear.py"
+SUITE_SCRIPT = REPO_ROOT / "scripts" / "run_suite.py"
 FRONTEND_DIST = REPO_ROOT / "app" / "frontend" / "dist"
 
 # Config keys the Run form edits; their current values are the form defaults.
@@ -68,6 +70,7 @@ REASONING_EFFORTS = (None, "none", "low", "medium", "high", "xhigh", "max")
 # Output-token guess for the cost estimate when no earlier run of that model exists.
 FALLBACK_OUTPUT_TOKENS = 600
 RUN_LINE = re.compile(r"^\[(\d+)/(\d+)\] (\S+) (ok|failed)")
+SUITE_STAGE_LINE = re.compile(r"^== \[(\d+)/(\d+)\] (\S+) x(\d+) ==$")  # run_suite.py: next configuration
 RUN_ID = re.compile(r"^[\w-]+$")
 MAX_JOB_LINES = 2000
 MAX_UPLOAD_BYTES = 100_000_000
@@ -77,6 +80,9 @@ class RunRequest(BaseModel):
     overrides: dict[str, Any] = Field(default_factory=dict)  # dotted config key -> value
     label: str | None = None
     repeats: int = Field(default=1, ge=1, le=50)
+    # Run a whole suite (suites/<name>.yaml) instead of one configuration: `overrides`
+    # are then the base for every entry (e.g. data.active); label / repeats come from it.
+    suite: str | None = None
 
 
 @dataclass
@@ -92,6 +98,9 @@ class Job:
     returncode: int | None = None
     lines: list[str] = field(default_factory=list)
     run_ids: list[str] = field(default_factory=list)
+    suite: str | None = None
+    stage: dict | None = None  # suite jobs: the configuration now running
+
 
     def public(self, logs_dir: Path, n_lines: int | None = None) -> dict:
         return {
@@ -103,6 +112,8 @@ class Job:
             "status": self.status,
             "returncode": self.returncode,
             "run_ids": self.run_ids,
+            "suite": self.suite,
+            "stage": self.stage,
             "lines": self.lines if n_lines is None else self.lines[-n_lines:],
             "live": _live_progress(logs_dir, self) if self.status == "running" else None,
         }
@@ -240,14 +251,25 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG_PATH, base_overrides: li
         return config().path("logs")
 
     def run_args(req: RunRequest) -> list[str]:
-        args = [str(RUN_SCRIPT.relative_to(REPO_ROOT).as_posix()), "--repeats", str(req.repeats)]
-        if req.label:
-            args += ["--label", req.label]
+        if req.suite:
+            args = [str(SUITE_SCRIPT.relative_to(REPO_ROOT).as_posix()), "--suite", req.suite]
+        else:
+            args = [str(RUN_SCRIPT.relative_to(REPO_ROOT).as_posix()), "--repeats", str(req.repeats)]
+            if req.label:
+                args += ["--label", req.label]
         if config_path.resolve() != DEFAULT_CONFIG_PATH.resolve():
             args += ["--config", str(config_path)]
         for override in base_overrides + to_override_args(req.overrides):
             args += ["--set", override]
         return args
+
+    def resolved_suite(req: RunRequest):
+        cfg = config(req.overrides)
+        try:
+            suite = load_suite(cfg, req.suite or "")
+        except (FileNotFoundError, ValidationError) as exc:
+            raise HTTPException(status_code=422 if isinstance(exc, ValidationError) else 404, detail=str(exc)) from exc
+        return cfg, suite, resolve(suite, cfg)
 
     def raw_and_split(cfg: Config):
         name = cfg.data.active
@@ -286,6 +308,8 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG_PATH, base_overrides: li
             "priced_models": list(cfg.cost.pricing),
             "defaults": {key: _get(snapshot, key) for key in EDITABLE_KEYS},
             "budget_usd_per_run": cfg.budget.max_usd_per_run,
+            "suites": [{"name": s.name, "version": s.version, "description": s.description}
+                       for s in (load_suite(cfg, n) for n in list_suites(cfg))],
             "git": git_state(ignore=[cfg.path("logs")]),
         }
 
@@ -319,9 +343,31 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG_PATH, base_overrides: li
     def estimate(req: RunRequest) -> dict:
         """Planner input tokens from the real rendered prompt; output tokens from the
         median of earlier runs with the same model (fallback constant). Cache-free price."""
-        cfg = config(req.overrides)
+        return {"command": display_command(run_args(req)), **estimate_config(config(req.overrides), req.repeats)}
+
+    @app.post("/api/suites/{name}/estimate")
+    def suite_estimate(name: str, req: RunRequest) -> dict:
+        """What the suite would run on the chosen dataset: every entry with its repeats,
+        skip reason and cost estimate (same method as /api/estimate), plus totals."""
+        req = req.model_copy(update={"suite": name})
+        cfg, suite, entries = resolved_suite(req)
+        out, total_runs, total_cost, priced = [], 0, 0.0, True
+        for e in entries:
+            est = None
+            if not e.skipped:
+                est = estimate_config(config({**req.overrides, **e.overrides}), e.repeats)
+                total_runs += e.repeats
+                total_cost += est["cost_total_usd"]
+                priced = priced and est["priced"]
+            out.append({"label": e.label, "repeats": e.repeats, "skipped": e.skipped,
+                        "overrides": e.overrides, "estimate": est})
+        return {"name": suite.name, "version": suite.version, "description": suite.description,
+                "dataset": cfg.data.active, "command": display_command(run_args(req)), "entries": out,
+                "total_runs": total_runs, "cost_total_usd": total_cost, "priced": priced}
+
+    def estimate_config(cfg: Config, repeats: int) -> dict:
         llm_node = next((n for n in ("planner", "llm_baseline") if n in cfg.pipeline.nodes), None)
-        result = {"command": display_command(run_args(req)), "planner": llm_node is not None,
+        result = {"planner": llm_node is not None,
                   "input_tokens": 0, "output_tokens": 0, "output_tokens_source": None,
                   "cost_per_run_usd": 0.0, "cost_total_usd": 0.0, "model": None, "priced": True}
         if not result["planner"]:
@@ -355,7 +401,7 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG_PATH, base_overrides: li
             "output_tokens": output_tokens,
             "output_tokens_source": f"median of {len(past)} earlier run(s)" if past else "default guess",
             "cost_per_run_usd": per_run,
-            "cost_total_usd": per_run * req.repeats,
+            "cost_total_usd": per_run * repeats,
             "model": model_name,
             "priced": price is not None,
         })
@@ -364,12 +410,21 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG_PATH, base_overrides: li
     @app.post("/api/jobs", status_code=201)
     def start_job(req: RunRequest) -> dict:
         config(req.overrides)  # validate before spawning
+        label, repeats = req.label, req.repeats
+        if req.suite:
+            _, suite, entries = resolved_suite(req)
+            for e in entries:  # every entry must load before anything is spent
+                if not e.skipped:
+                    config({**req.overrides, **e.overrides})
+            label, repeats = f"suite:{suite.name} v{suite.version}", sum(e.repeats for e in entries if not e.skipped)
+            if not repeats:
+                raise HTTPException(status_code=422, detail="every configuration of the suite is skipped on this dataset")
         with jobs_lock:
             if any(j.status == "running" for j in jobs.values()):
                 raise HTTPException(status_code=409, detail="A job is already running; wait or stop it.")
             args = run_args(req)
             job = Job(id=uuid.uuid4().hex[:8], argv=[sys.executable, *args], command=display_command(args),
-                      label=req.label, repeats=req.repeats,
+                      label=label, repeats=repeats, suite=req.suite,
                       started_at=datetime.now(timezone.utc).isoformat())
             env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
             job.process = subprocess.Popen(job.argv, cwd=REPO_ROOT, stdout=subprocess.PIPE,
@@ -385,6 +440,9 @@ def create_app(config_path: str | Path = DEFAULT_CONFIG_PATH, base_overrides: li
                 del job.lines[:-MAX_JOB_LINES]
                 if m := RUN_LINE.match(line):
                     job.run_ids.append(m.group(3))
+                elif m := SUITE_STAGE_LINE.match(line):
+                    job.stage = {"index": int(m.group(1)), "of": int(m.group(2)), "label": m.group(3),
+                                 "repeats": int(m.group(4))}
             job.returncode = job.process.wait()
             if job.status == "running":
                 job.status = "done" if job.returncode == 0 else "failed"

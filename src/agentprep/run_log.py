@@ -50,8 +50,10 @@ class RunLogger:
     data. `finish()` also appends the run record to the `logs/runs.jsonl` ledger.
     """
 
-    def __init__(self, config: Config, label: str | None = None, run_id: str | None = None):
+    def __init__(self, config: Config, label: str | None = None, run_id: str | None = None,
+                 suite: dict | None = None):
         self.config = config
+        self.suite = suite  # {"name", "version"} when the run is part of a test suite
         self.run_id = run_id or f"{datetime.now():%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}"
         self.label = label
         self.logs_dir = config.path("logs")
@@ -103,6 +105,7 @@ class RunLogger:
         record = {
             "run_id": self.run_id,
             "label": self.label,
+            "suite": self.suite,
             "started_at": self.started_at,
             "finished_at": now_iso(),
             **git_state(ignore=[self.logs_dir]),
