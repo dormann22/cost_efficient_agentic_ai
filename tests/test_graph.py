@@ -223,3 +223,28 @@ def test_numbers_stored_as_text_are_flagged():
 
     st = column_stats(pd.Series(["1.5", "2", " ", "3.25"] * 5))
     assert st["numeric_like_pct"] == 75.0 and st["sentinels"] == {"": 25.0}
+
+
+def test_stats_are_plain_python_for_the_checkpointer():
+    """Numbers stored as text (e.g. Telco's TotalCharges with blanks) add numeric_like_pct;
+    every stat must survive the checkpointer's serializer (numpy scalars don't)."""
+    import pandas as pd
+    from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+
+    from agentprep.nodes.context import column_stats
+
+    s = pd.Series(["29.85", "1889.5", " ", "108.15", "1840.75"] * 10, dtype=object)
+    stats = column_stats(s)
+    assert stats["numeric_like_pct"] == 80.0 and type(stats["numeric_like_pct"]) is float
+    JsonPlusSerializer().dumps_typed({"context": {"stats": {"columns": {"x": stats}}}})
+
+
+def test_error_outside_any_node_is_a_logged_failed_run(toy_config, monkeypatch):
+    def broken_checkpointer(config):
+        raise TypeError("Type is not msgpack serializable: numpy.float64")
+
+    monkeypatch.setattr("agentprep.graph.make_checkpointer", broken_checkpointer)
+    record = run_pipeline(toy_config, label="graph-error")
+    assert record["status"] == "failed" and record["failed_node"] == "graph"
+    assert "msgpack" in record["error"]
+    assert (toy_config.path("logs") / "runs" / record["run_id"] / "run.json").exists()

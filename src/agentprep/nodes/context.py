@@ -48,7 +48,8 @@ def column_stats(s: pd.Series) -> dict:
         stats["sentinels"] = {str(k): pct(int(c)) for k, c in sentinels.items()}
     if (text != stripped).any():
         stats["whitespace"] = True
-    numeric_like = pd.to_numeric(stripped, errors="coerce").notna().mean() if len(text) else 0.0
+    # float(): numpy scalars break the checkpointer's serializer (state must be plain Python).
+    numeric_like = float(pd.to_numeric(stripped, errors="coerce").notna().mean()) if len(text) else 0.0
     if numeric_like >= 0.5:  # e.g. numbers stored as text with a few blanks
         stats["numeric_like_pct"] = round(100 * numeric_like, 1)
     stats["top"] = {str(k): pct(int(c)) for k, c in stripped.value_counts().head(TOP_K).items()}
