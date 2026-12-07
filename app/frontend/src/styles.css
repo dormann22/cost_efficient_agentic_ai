@@ -215,3 +215,11 @@ tr.run-row td:first-child { padding-left: 28px; }
 .upload { margin-top: 10px; background: var(--surface-0); }
 .upload h3 { margin: 0 0 8px; font-size: 14px; }
 .upload .row { margin-top: 8px; align-items: flex-end; }
+
+/* Full test card: configurations of the suite */
+.suite-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 4px 0 8px; }
+.suite-table th { text-align: left; font-weight: 500; font-size: 12px; color: var(--text-secondary); border-bottom: 1px solid var(--border); padding: 4px 6px; }
+.suite-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.suite-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.suite-table tr.skipped td { color: var(--text-secondary); }
+.suite-table tr.skipped .suite-label { text-decoration: line-through; }

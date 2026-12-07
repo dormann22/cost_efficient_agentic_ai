@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import FullTest from "./FullTest";
 import UploadDataset from "./UploadDataset";
-import { api, fmtUsd, type Estimate, type Job, type Options, type Overrides, type RunEvent } from "./api";
+import { api, fmtUsd, type Estimate, type Job, type Options, type Overrides, type RunEvent, type SuiteEstimate } from "./api";
 
 type Values = Record<string, unknown>;
 
@@ -117,6 +118,24 @@ export default function RunTab({
     }
     try {
       const job = await api.startJob(request);
+      setJobs((js) => [job, ...js]);
+    } catch (e) {
+      setStartError((e as Error).message);
+    }
+  };
+
+  const startSuite = async (suite: string, suiteOverrides: Overrides, est: SuiteEstimate) => {
+    setStartError(null);
+    const ok = window.confirm(
+      `Full test "${suite}" v${est.version} on ${est.dataset}: ${est.total_runs} runs in ${est.entries.filter((e) => !e.skipped).length} configurations.
+` +
+      `Estimated cost: ${fmtUsd(est.cost_total_usd)} (cache-free; repeats may hit the prompt cache and cost less).
+
+Start?`,
+    );
+    if (!ok) return;
+    try {
+      const job = await api.startJob({ overrides: suiteOverrides, label: null, repeats: 1, suite });
       setJobs((js) => [job, ...js]);
     } catch (e) {
       setStartError((e as Error).message);
@@ -368,6 +387,10 @@ export default function RunTab({
           </button>
         </div>
 
+        {options.suites.length > 0 && (
+          <FullTest options={options} dataset={values["data.active"] as string} running={running} onStart={startSuite} />
+        )}
+
         <JobList jobs={jobs} nodeOrder={options.node_order} onOpenRun={onOpenRun}
           onStop={(id) => api.stopJob(id).then((j) => setJobs((js) => js.map((x) => (x.id === id ? j : x))))} />
       </aside>
@@ -405,6 +428,9 @@ function JobList({ jobs, nodeOrder, onOpenRun, onStop }: {
               <span className="muted">{j.run_ids.length}/{j.repeats} runs</span>
               {j.status === "running" && <button type="button" className="link danger" onClick={() => onStop(j.id)}>stop</button>}
             </div>
+            {j.stage && j.status === "running" && (
+              <div className="muted small-text">configuration {j.stage.index}/{j.stage.of}: <strong>{j.stage.label}</strong> ×{j.stage.repeats}</div>
+            )}
             {j.live && (
               <div className="progress" aria-label={`Run ${j.live.run_index} progress`}>
                 <span className="muted">run {j.live.run_index}:</span>

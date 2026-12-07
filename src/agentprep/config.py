@@ -24,6 +24,7 @@ class PathsCfg(BaseModel):
     logs: str
     prompts: str = "prompts"
     plans: str = "plans"
+    suites: str = "suites"  # test suites: versioned lists of configurations (suites/<name>.yaml)
 
 
 class DatasetCfg(BaseModel):

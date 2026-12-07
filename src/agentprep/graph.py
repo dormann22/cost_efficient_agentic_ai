@@ -84,13 +84,14 @@ def run_pipeline(
     config: Config,
     label: str | None = None,
     chat_models: dict[str, BaseChatModel] | None = None,
+    suite: dict | None = None,
 ) -> dict:
     """One full run: build the graph from config, invoke it, write the run record.
 
     The checkpoint thread id is the run id, so a run can be inspected (or resumed)
     with `graph.get_state({"configurable": {"thread_id": run_id}})`.
     """
-    ctx = RunContext.create(config, label=label, chat_models=chat_models)
+    ctx = RunContext.create(config, label=label, chat_models=chat_models, suite=suite)
     split_hash = ctx.split().split_hash()
     initial: RunState = {
         "run_id": ctx.logger.run_id,
