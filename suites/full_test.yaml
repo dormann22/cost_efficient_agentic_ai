@@ -15,9 +15,11 @@
 # Changelog:
 #   v1 (2026-12-07): M1 floor / references / schema-only / full, M3 stats (+samples),
 #                    M5 pure LLM at 100 / 1000 / 5000 rows — the first measurement round.
+#   v2 (2026-12-07): M5-llm-baseline-5000 x5 -> x2 (it was ~76 % of the suite's cost;
+#                    std from 2 runs is rough, the point is the cost trend).
 
 name: full_test
-version: 1
+version: 2
 description: "Floor, handmade references, linear agent (schema-only, full), metadata stats, pure-LLM baseline at 100 / 1000 / 5000 rows"
 repeats: 5   # default for every configuration below; fixed plans are deterministic -> 1
 
@@ -51,4 +53,5 @@ configs:
   - label: M5-llm-baseline-1000
     set: {pipeline.nodes: [context, llm_baseline, evaluator], context.sections: [samples], context.sample_rows: 1000}
   - label: M5-llm-baseline-5000
+    repeats: 2   # v2: cost; ~76 % of the suite at x5
     set: {pipeline.nodes: [context, llm_baseline, evaluator], context.sections: [samples], context.sample_rows: 5000}
