@@ -98,7 +98,12 @@ def run_pipeline(
         "dataset": config.data.active,
         "split_hash": split_hash,
     }
-    with make_checkpointer(config) as checkpointer:
-        graph = build_graph(ctx, checkpointer)
-        final = graph.invoke(initial, {"configurable": {"thread_id": ctx.logger.run_id}})
+    try:
+        with make_checkpointer(config) as checkpointer:
+            graph = build_graph(ctx, checkpointer)
+            final = graph.invoke(initial, {"configurable": {"thread_id": ctx.logger.run_id}})
+    except Exception as exc:  # outside any node (e.g. checkpointing): still a logged, failed run
+        error = f"{type(exc).__name__}: {exc}"
+        ctx.logger.log_event("graph", "graph_error", error=error)
+        final = {**initial, "error": error, "failed_node": "graph"}
     return ctx.logger.finish(final, split_hash)
