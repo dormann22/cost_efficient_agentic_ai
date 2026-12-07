@@ -13,6 +13,7 @@ function contextCell(r: RunSummary): string {
 }
 
 const HIDDEN_KEY = "agentprep.results.hidden";
+const CLEAN_KEY = "agentprep.results.cleanOnly";
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const std = (xs: number[]) => (xs.length > 1 ? Math.sqrt(xs.reduce((a, b) => a + (b - mean(xs)) ** 2, 0) / (xs.length - 1)) : 0);
 
@@ -52,11 +53,21 @@ function F1Cell({ runs, evaluator }: { runs: RunSummary[]; evaluator: string }) 
   );
 }
 
-function TokensCell({ runs }: { runs: RunSummary[] }) {
+/** Mean input tokens (with the cached share, which is billed at a fraction) and mean
+ *  output tokens (incl. hidden reasoning tokens) per run. */
+function TokenCells({ runs }: { runs: RunSummary[] }) {
   const inT = runs.map((r) => r.totals.input_tokens ?? 0);
-  if (!inT.some(Boolean)) return <td className="num">–</td>;
-  const outT = runs.map((r) => r.totals.output_tokens ?? 0);
-  return <td className="num nowrap">{Math.round(mean(inT)).toLocaleString()} / {Math.round(mean(outT)).toLocaleString()}</td>;
+  if (!inT.some(Boolean)) return <><td className="num">–</td><td className="num">–</td></>;
+  const cached = mean(runs.map((r) => r.totals.cached_input_tokens ?? 0));
+  const outT = mean(runs.map((r) => r.totals.output_tokens ?? 0));
+  const reasoning = mean(runs.map((r) => r.totals.reasoning_tokens ?? 0));
+  const n = (x: number) => Math.round(x).toLocaleString();
+  return (
+    <>
+      <td className="num nowrap">{n(mean(inT))}{cached > 0 && <div className="muted small-text">{n(cached)} cached</div>}</td>
+      <td className="num nowrap">{n(outT)}{reasoning > 0 && <div className="muted small-text">{n(reasoning)} reasoning</div>}</td>
+    </>
+  );
 }
 
 export default function ResultsTab({ options, version, openRunId, onOpenRun }: {
@@ -69,7 +80,9 @@ export default function ResultsTab({ options, version, openRunId, onOpenRun }: {
   const [error, setError] = useState<string | null>(null);
   const [dataset, setDataset] = useState(options.defaults["data.active"] as string);
   const [currentModelsOnly, setCurrentModelsOnly] = useState(true);
-  const [cleanOnly, setCleanOnly] = useState(false);
+  // On by default: measurements come from a clean tree, smoke runs from a dirty one.
+  const [cleanOnly, setCleanOnly] = useState(() => localStorage.getItem(CLEAN_KEY) !== "false");
+  useEffect(() => localStorage.setItem(CLEAN_KEY, String(cleanOnly)), [cleanOnly]);
   // Configurations switched off; kept in localStorage so a prepared view survives reloads.
   const [hidden, setHidden] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]") as string[]); } catch { return new Set(); }
@@ -126,6 +139,12 @@ export default function ResultsTab({ options, version, openRunId, onOpenRun }: {
         <button className="link" onClick={load}>refresh</button>
       </div>
 
+      {runs.length > scoped.length && (
+        <p className="muted small-text">
+          {runs.length - scoped.length} of {runs.length} runs hidden by the filters above
+          {cleanOnly && " (smoke runs from an uncommitted tree are hidden by “measurements only”)"}.
+        </p>
+      )}
       {allConfigs.length > 0 && (
         <div className="config-chips" role="group" aria-label="Configurations shown">
           <span className="muted small-text">Shown:</span>
@@ -159,7 +178,7 @@ export default function ResultsTab({ options, version, openRunId, onOpenRun }: {
                 <th>configuration</th><th>role</th><th>preprocessing from</th><th>context given to the LLM</th>
                 <th className="num">runs ok</th>
                 {options.evaluators.map((ev) => <th key={ev.name} className="num">F1 {ev.name}</th>)}
-                <th className="num">tokens in / out</th><th className="num">cost / run</th>
+                <th className="num">input tokens</th><th className="num">output tokens</th><th className="num">cost / run</th>
               </tr>
             </thead>
             <tbody>
@@ -176,7 +195,7 @@ export default function ResultsTab({ options, version, openRunId, onOpenRun }: {
                       <td className="muted">{contextCell(first)}</td>
                       <td className="num">{c.ok.length} / {c.runs.length}</td>
                       {options.evaluators.map((ev) => <F1Cell key={ev.name} runs={c.ok} evaluator={ev.name} />)}
-                      <TokensCell runs={c.runs} />
+                      <TokenCells runs={c.runs} />
                       <td className="num">{fmtUsd(mean(c.runs.map((r) => r.totals.cost_usd ?? 0)))}</td>
                     </tr>
                     {open && c.runs.map((r) => (
@@ -188,7 +207,7 @@ export default function ResultsTab({ options, version, openRunId, onOpenRun }: {
                         <td className="small-text">{r.git_commit?.slice(0, 7) ?? "?"} {r.git_dirty ? <span className="flag">dirty</span> : r.git_dirty === false ? "clean" : ""}</td>
                         <td />
                         {options.evaluators.map((ev) => <F1Cell key={ev.name} runs={r.status === "ok" ? [r] : []} evaluator={ev.name} />)}
-                        <TokensCell runs={[r]} />
+                        <TokenCells runs={[r]} />
                         <td className="num">{fmtUsd(r.totals.cost_usd)}</td>
                       </tr>
                     ))}
