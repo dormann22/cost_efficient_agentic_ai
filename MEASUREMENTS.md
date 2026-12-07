@@ -32,7 +32,7 @@ otherwise the numbers can't be reproduced.
 ## Entries
 
 ### M1 — Linear graph: context → planner → executor → evaluator
-- **Status:** ready — code at `f5246b1` (branch `evaluators-and-baselines`: floor plan, logreg evaluator, tree/logreg references, text context format, gpt-6.2-sol planner, dirty-check fix). Measure on a clean tree; fill in the commit the runs report.
+- **Status:** measured — 2026-12-07
 - **Added:** 2026-10-26 — **Roadmap:** items 6–12 (measure in Phase 1b, item 15)
 - **What changed:** first end-to-end LangGraph pipeline, one planner call (JSON mode;
   **gpt-6.2-sol, reasoning_effort=low since 2026-11-28**, was gpt-4o), op library
@@ -62,8 +62,20 @@ otherwise the numbers can't be reproduced.
   ```
   Results land in `logs/runs.jsonl` (filter by `label`); per-run detail in `logs/runs/<run_id>/`.
 - **Repeats:** 5 (1 for the deterministic fixed-plan variants: floor, ref-tree, ref-logreg). Expected spend: ≈ $0.01 per planner run → < $0.20 total.
-- **Commit:** —
-- **Results:** —
+- **Commit:** `a0b2720` (clean `main`)
+- **Results:**
+  | config | runs ok | rf F1 | logreg F1 | input tok | output tok | cost 1st run | cost cache-free | latency |
+  |---|---|---|---|---|---|---|---|---|
+  | M1-floor | 1/1 | 0.7011 | 0.4868 (not conv.) | – | – | $0 | $0 | 4.5 s |
+  | M1-ref-tree | 1/1 | 0.7045 | 0.6579 (not conv.) | – | – | $0 | $0 | 4.8 s |
+  | M1-ref-logreg | 1/1 | 0.7053 | 0.6600 | – | – | $0 | $0 | 2.1 s |
+  | M1-schema-only | 5/5 | 0.7024 ± 0.0018 | 0.6571 ± 0.0083 | 843 | 434 | $0.0065 | $0.0060 | 10.5 s |
+  | M1-full | 5/5 | 0.7030 ± 0.0004 | 0.6587 ± 0.0002 | 1,107 | 496 | $0.0076 | $0.0072 | 9.8 s |
+
+  2026-12-07, clean tree `a0b2720`, gpt-6.2-sol (reasoning_effort low, 0 reasoning
+  tokens). Mean ± std over runs; "cost 1st run" = the uncached first repeat; later
+  repeats read the prompt from cache (≈ $0.005). "cache-free" = mean tokens × list
+  price ($2 / $10 per M). Latency = sum of node latencies incl. the evaluator.
 - **Notes:** ⚠ **Model changed 2026-11-28:** gpt-4o → gpt-6.2-sol (reasoning model,
   temperature can't be set → real LLM-side variance). Smoke 2026-11-28 (`f5246b1`
   minus the dirty-check fix): rf 0.7032 / logreg 0.6586 (converged), 1,107 in (1,104
@@ -119,7 +131,7 @@ otherwise the numbers can't be reproduced.
   measured separately from the profiler (content change) so the two aren't conflated.
 
 ### M3 — Profiler-lite: `stats` context section (metadata instead of rows)
-- **Status:** ready — branch `profiler-stats` (uncommitted when written; fill in the commit the runs report)
+- **Status:** measured — 2026-12-07
 - **Added:** 2026-12-06 — **Roadmap:** Demo D1 (pulls part of Phase 2 item 16 forward)
 - **What changes:** new switchable context section `stats`, train rows only, no raw
   rows: per column missing % and sentinel tokens (`?`, empty, `NA`, `null`, `unknown`, …,
@@ -139,8 +151,16 @@ otherwise the numbers can't be reproduced.
   python scripts/run_linear.py --repeats 5 --label M3-stats-samples --set "context.sections=[schema,target,stats,samples]"
   ```
 - **Repeats:** 5. Expected spend ≈ $0.008 per run → < $0.10 total.
-- **Commit:** —
-- **Results:** —
+- **Commit:** `a0b2720` (clean `main`)
+- **Results:**
+  | config | runs ok | rf F1 | logreg F1 | input tok | output tok | cost 1st run | cost cache-free | latency |
+  |---|---|---|---|---|---|---|---|---|
+  | M3-stats | 5/5 | **0.7077 ± 0.0005** | **0.6596 ± 0.0002** | 1,468 | 417 | $0.0077 | $0.0071 | 8.8 s |
+  | M3-stats-samples | 5/5 | 0.7079 ± 0.0000 | 0.6595 ± 0.0000 | 1,732 | 479 | $0.0091 | $0.0083 | 9.7 s |
+
+  Same setup as M1 (`a0b2720`). Metadata only, no raw row: rf above both handmade
+  references (0.7045 / 0.7053), logreg at the logreg reference (0.6600), most stable
+  config. Adding 5 sample rows changes nothing in quality, costs +18 % input tokens.
 - **Notes:** Adult stats context = 832 tokens (text). Smoke 2026-12-07 (dirty tree,
   `M3-stats` config): rf 0.7079 / logreg 0.6595, 1,468 in / 407 out tokens, $0.0077,
   7-step plan (drops fnlwgt + education, sentinel → impute, one-hot, log, scale).
@@ -168,7 +188,7 @@ otherwise the numbers can't be reproduced.
   possibly larger for logreg; the real test is a dirtier / private dataset.
 
 ### M5 — Pure-LLM code-gen baseline (base LLM), row-count sweep
-- **Status:** ready — code at `040d7a1` (branch `demo`, pushed); measure on a clean tree, fill in the commit the runs report
+- **Status:** measured — 2026-12-07
 - **Added:** 2026-12-06 — **Roadmap:** Demo D2 / Phase 1b item 13
 - **What changes:** graph node `llm_baseline`: k raw train rows in the prompt (context
   node restricted to `sections=[samples]`, nothing else), the model writes pandas
@@ -192,8 +212,19 @@ otherwise the numbers can't be reproduced.
   Or in the UI: Run tab → "Pure LLM baseline", set sample rows.
 - **Repeats:** 5. Expected spend (cache-free): ≈ $0.016 / ~$0.1 / ≈ $0.43 per run
   (100 / 1000 / 5000 rows; ≈ 43 input tokens per Adult row) → ≈ $3 total.
-- **Commit:** —
-- **Results:** —
+- **Commit:** `a0b2720` (clean `main`)
+- **Results:**
+  | config | runs ok | rf F1 | logreg F1 | input tok | output tok | cost 1st run | cost cache-free | latency |
+  |---|---|---|---|---|---|---|---|---|
+  | M5-llm-baseline-100 | 5/7 | 0.6965 ± 0.0000 | 0.6413 ± 0.0000 (not conv.) | 4,609 | 481 | $0.0164 | $0.0140 | 15.5 s |
+  | M5-llm-baseline-1000 | 5/6 | 0.6972 ± 0.0017 | 0.6404 ± 0.0011 (not conv.) | 43,132 | 498 | $0.1128 | $0.0912 | 16.3 s |
+  | M5-llm-baseline-5000 | 5/5 | 0.7002 ± 0.0027 | 0.6442 ± 0.0087 | 214,071 | 535 | $0.5404 | $0.4335 | 17.3 s |
+
+  Same setup (`a0b2720`). The 3 failed runs are network errors (`OpenAIConnectionError`
+  before any token), not code failures; re-run under the same labels (no generated
+  code failed in any run). rf below the floor (0.7011) at every row count; logreg
+  ≈ 0.02 below the agent. Cost grows linearly with rows: 5000 rows ≈ 60× the agent
+  (cache-free $0.43 vs $0.0071) for lower F1 on both evaluators.
 - **Notes:** smoke 2026-12-06 (dirty tree, 100 rows): rf 0.6965 / logreg 0.6413 (not
   converged), 4,609 in / 487 out tokens, $0.0164. 5000 rows ≈ 214k input tokens, below
   the 272k long-context price tier. Executes LLM-written code locally (subprocess, not a
