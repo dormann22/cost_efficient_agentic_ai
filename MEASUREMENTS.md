@@ -253,6 +253,33 @@ comparison), M4 feature-engineering ops (`pending`).
   sandbox). Replaces the old `baseline/` folder (Titanic-sample naive baselines),
   deleted 2026-12-07.
 
+### M6 — Planner without rationale (output-token trimming)
+- **Status:** pending
+- **Added:** 2026-12-07 — **Roadmap:** Phase 2 item 16b
+- **What changes:** the planner is asked not to write the per-step `rationale` (it is
+  optional in `plan.PlanStep`, default `""`, and the executor never reads it). Planned
+  as a versioned prompt variant selected from config, e.g.
+  `planner.system_prompt=planner_system_norationale_v1.md` (same text as v1 minus the
+  rationale in the output format), so the run log records which prompt ran. Content
+  of the plan (ops, columns, params) should be unaffected.
+- **Why:** output is 5× the input price (gpt-6.2-sol $10 vs $2 per Mtok) and is the
+  larger part of a planner call's cost: Telco full test (2026-12-07, `d926c4c`)
+  346–591 output vs 875–1,916 input tokens; output ≈ 50–80 % of the cache-free $ per
+  run. Expected −30…50 % output tokens.
+- **Measure:** output (and reasoning) tokens, $ per run, latency; rf + logreg F1;
+  plan shape (n steps, ops used) — check the plan itself doesn't get worse or shorter
+  in content when the model stops explaining itself.
+- **Compare against:** the same context rung with rationale (M1-full, M3-stats).
+- **Configurations:** {M1-full, M3-stats} × {rationale on, off}, Adult (+ Telco).
+- **How to run:** *(once the prompt variant exists)*
+  `python scripts/run_linear.py --repeats 5 --label M6-stats-norationale --set "context.sections=[schema,target,stats]" --set "planner.system_prompt=planner_system_norationale_v1.md"`
+- **Repeats:** 5
+- **Commit:** –
+- **Results:** –
+- **Notes:** reasoning tokens are billed as output too and are not affected by this; if
+  reasoning dominates, the saving is smaller. When `ready`: decide whether it joins
+  `full_test`.
+
 ## Ideas backlog
 
 Cost-saving or measurable-technique ideas noted while working — not yet planned as a
